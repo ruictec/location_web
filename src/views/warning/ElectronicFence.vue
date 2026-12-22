@@ -976,6 +976,7 @@ export default {
           )
         );
         this.vectorSource.addFeature(feature);
+
       });
     },
     // 处理室外电子围栏
@@ -2114,6 +2115,7 @@ export default {
 
           that.vectorSource2d.addFeature(feature);
           that.fenceFeatures2d.push(feature);
+
         });
       } catch (e) {
         console.error("渲染2D电子围栏失败:", e);

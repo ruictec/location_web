@@ -942,7 +942,6 @@ export default {
       },
       sostype: false, //判断是否为SOS
       wsuri: "",
-      websockNum: 0,
 
       //点击显示的信息
       devPer: false, //单击显示人的信息
@@ -1846,9 +1845,7 @@ export default {
           that.assetDeveui = "";
           that.tboxDeveui = "";
         }
-        if (that.websock) {
-          that.websock.close(); //断开websocket
-        }
+        that.closeOldWebsocket();
 
         // 点位来自 getWarningPointByWarningid；楼栋楼层仍用告警信息
         that.warningPoints = isMulti
@@ -2037,9 +2034,7 @@ export default {
                 let isactive1 = res.data.buildid;
                 let isactiveGround1 = res.data.ground;
 
-                if (that.websock) {
-                  that.websock.close(); //断开websocket
-                }
+                that.closeOldWebsocket();
                 let mapInfo = res.data;
                 var found = that.buildings.find(function (item) {
                   return item.id == res.data.buildid;
@@ -2641,9 +2636,7 @@ export default {
       this.assetDeveui = "";
       this.tboxDeveui = "";
 
-      if (this.websock) {
-        this.websock.close(); //断开websocket
-      }
+      this.closeOldWebsocket();
       this.searchList = {
         deveui: "",
         projectid: this.$store.state.projectid,
@@ -3376,7 +3369,7 @@ export default {
                     that.bracelet_time = "";
                     that.showBracelet = false;
                   } else {
-                    that.bracelet_eui = res.data.devHealth.wristEui;
+                    that.bracelet_eui = res.data.devHealth.wristeui;
                     that.bracelet_soc = res.data.devHealth.soc;
                     that.bracelet_rate = res.data.devHealth.heartrate;
                     that.bracelet_tem = res.data.devHealth.tem;
@@ -3944,9 +3937,7 @@ export default {
     },
     //获取楼层
     getGroundLists(val, ground) {
-      if (this.websockNum != 0) {
-        this.websock.close();
-      }
+      this.closeOldWebsocket();
       var that = this;
       this.isactive = val;
       let data = {
@@ -3978,14 +3969,10 @@ export default {
       var that = this;
       const loadToken = this.map3dLoadToken;
       that.groundListCopy = [];
-      if (this.websockNum != 0) {
-        this.websock.close();
-      }
+      this.closeOldWebsocket();
       var that = this;
       this.isactive = val;
-      if (that.websock) {
-        that.websock.close(); //断开websocket
-      }
+      that.closeOldWebsocket();
       let data = {
         buildid: val,
       };
@@ -4013,9 +4000,7 @@ export default {
               if (that.$route.query.assetDeveui) {
                 that.assetDeveui = "";
               }
-              if (that.websockNum != 0) {
-                that.websock.close();
-              }
+              that.closeOldWebsocket();
 
               that.building = val;
               that.fmapId = res.data[0].filename;
@@ -4075,9 +4060,7 @@ export default {
       if (this.$route.query.assetDeveui) {
         this.assetDeveui = "";
       }
-      if (this.websockNum != 0) {
-        this.websock.close();
-      }
+      this.closeOldWebsocket();
       this.tableData = [
         {
           id: "-1",
@@ -4139,9 +4122,7 @@ export default {
               that.themeId = res.data.list[0].filetype;
               that.wsuri = host.ws + "map/" + that.groundid;
               that.scale = res.data.list[0].scale;
-              if (that.websockNum != 0) {
-                that.websock.close();
-              }
+              that.closeOldWebsocket();
               setTimeout(() => {
                 if (loadToken !== that.map3dLoadToken) {
                   return;
@@ -4299,9 +4280,7 @@ export default {
 
           that.map3d.on("levelChanged", function (event) {
             if (that.showAllGround) return;
-            if (that.websockNum != 0) {
-              that.websock.close();
-            }
+            that.closeOldWebsocket();
             that.layerList.forEach((item) => {
               item.remove();
             });
@@ -4403,7 +4382,7 @@ export default {
               that.bracelet_time = "";
               that.showBracelet = false;
             } else {
-              that.bracelet_eui = res.data.devHealth.wristEui;
+              that.bracelet_eui = res.data.devHealth.wristeui;
               that.bracelet_soc = res.data.devHealth.soc;
               that.bracelet_rate = res.data.devHealth.heartrate;
               that.bracelet_tem = res.data.devHealth.tem;
@@ -4535,9 +4514,7 @@ export default {
       if (this.$route.query.assetDeveui) {
         this.assetDeveui = "";
       }
-      if (this.websockNum != 0) {
-        this.websock.close();
-      }
+      this.closeOldWebsocket();
       this.tableData = [
         {
           id: "-1",
@@ -5058,7 +5035,6 @@ export default {
     },
     //websock
     initWebsocket() {
-      this.websockNum = 1;
       if (typeof WebSocket === "undefined") {
         alert("您的浏览器不支持WebSocket");
         return false;
@@ -5072,7 +5048,6 @@ export default {
       this.websock.onclose = this.close;
     },
     initWebsocketOne() {
-      this.websockNum = 1;
       if (typeof WebSocket === "undefined") {
         alert("您的浏览器不支持WebSocket");
         return false;
@@ -5290,9 +5265,7 @@ export default {
   },
 
   unmounted() {
-    if (this.websock) {
-      this.websock.close();
-    }
+    this.closeOldWebsocket();
     clearInterval(this.timer);
     clearInterval(this.dataTimer);
     this.timer = null;

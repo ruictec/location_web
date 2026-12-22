@@ -1744,7 +1744,7 @@ export default {
                   that.bracelet_time = "";
                   that.showBracelet = false;
                 } else {
-                  that.bracelet_eui = res.data.devHealth.wristEui;
+                  that.bracelet_eui = res.data.devHealth.wristeui;
                   that.bracelet_soc = res.data.devHealth.soc;
                   that.bracelet_rate = res.data.devHealth.heartrate;
                   that.bracelet_tem = res.data.devHealth.tem;
