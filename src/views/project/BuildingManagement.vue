@@ -2259,6 +2259,9 @@ export default {
         that.$nextTick(() => {
           that.$refs.arrange3dmap?.arrangeMaps(this.tableData[index], scope);
         });
+      } else if (this.tableData[index].maptype == 3) {
+        that.arrange2d = true;
+        that.$nextTick(() => that.$refs.arrange2dmap?.arrangeMaps(this.tableData[index], scope));
       }
     },
     getMsgFormSon2d(data) {

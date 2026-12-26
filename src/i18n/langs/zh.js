@@ -1,6 +1,7 @@
 import zhLocale from 'element-plus/es/locale/lang/zh-cn'
 //Login.vue页面
 const zh = {
+    glbUi: {'confirm3d': '确定设置为3D地图？', 'confirmFeng': '确定设置为蜂鸟地图？',"resetView": "重置视角", "loading": "正在加载 GLB…", "empty": "GLB 模型为空", "loadError": "GLB 模型加载失败，请检查文件地址", "previewError": "GLB 模型加载失败，请检查文件地址和访问权限", "webgl": "无法初始化 WebGL 3D 渲染", "render": "无法初始化 GLB 渲染", "invalid": "GLB 地图文件或坐标范围无效", "bounds": "GLB 地图坐标范围无效", "select": "选择 GLB 文件", "model": "GLB 模型", "unit": "请选择单位为米的 GLB 模型。", "plane": "请选择单位为米的 GLB 模型，平面坐标使用 X、Y。", "replace": "替换 GLB", "edit": "编辑3D地图", "add": "添加3D地图", "name": "地图名称", "enterName": "请输入地图名称", "auto": "选择 GLB 后自动获取", "minX": "最小 X 坐标", "minY": "最小 Y 坐标", "maxX": "最大 X 坐标", "maxY": "最大 Y 坐标", "only": "只能选择 GLB 文件", "read": "无法读取 GLB 模型坐标", "reading": "模型坐标正在读取，请稍候", "required": "请填写地图名称并选择 GLB 文件", "range": "请输入有效的坐标范围，最大值须大于最小值", "upload": "GLB 上传失败", "loadCheck": "GLB 地图加载失败，请检查模型地址", "loadingMap": "正在加载 GLB 地图", "systemMemo": "系统备注", "memo": "备注", "cancel": "取消", "confirm": "确定", "addButton": "添加", "hummingbird": "蜂鸟地图", "map3d": "3D地图", "setFeng": "设置蜂鸟", "set3d": "设置3D", "fetch": "获取楼层设备位置失败"},
     login: {
         introduce: '欢迎进入位置管理系统',
         tet: '苏ICP备20047913号-2',

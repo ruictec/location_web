@@ -878,6 +878,7 @@
 
 <script>
 import host from "../../host";
+import { glbMapImage } from "../../utils/glbMapImage";
 import basecard from "../../components/card/base-card";
 import Menu from "../../components/menu/Menu";
 import Project from "../../components/project/project";
@@ -1011,6 +1012,7 @@ export default {
       dobuleClick: false, //判断是否连续点击了布置按钮
       arrange: false,
       pendingMapInit: null,
+      glbExtent: null,
       // 布置相关
       caecelClock: false,
       clock: false,
@@ -1987,11 +1989,15 @@ export default {
       );
     },
     //初始化地图
+    isInsideMap(x, y) {
+      const [minX, minY, maxX, maxY] = this.glbExtent || [0, 0, this.imageWidth, this.imageHeight];
+      return x >= minX && x <= maxX && y >= minY && y <= maxY;
+    },
     mapInit(x, y, info) {
       this.imageWidth = x;
       this.imageHeight = y;
       var that = this;
-      var extent = [0, 0, x, y];
+      var extent = this.glbExtent || [0, 0, x, y];
       const projectionCode = `arrange-image-${that.groundid || info.id}-${x}-${y}`;
       var projection = new Projection({
         code: projectionCode,
@@ -2227,12 +2233,7 @@ export default {
           const nodeX = Number(newCoord[0]);
           const nodeY = Number(newCoord[1]);
 
-          if (
-            nodeX > that.imageWidth ||
-            nodeX < 0 ||
-            nodeY < 0 ||
-            nodeY > that.imageHeight
-          ) {
+          if (!that.isInsideMap(nodeX, nodeY)) {
             that.$message({
               message: that.$t("floormanagement.Beyondthemap"),
               type: "warning",
@@ -2417,7 +2418,7 @@ export default {
                 url: that.imgUrl,
                 projection: projection,
                 imageExtent: extent,
-                imageSize: [x, y],
+                imageSize: that.glbExtent ? undefined : [x, y],
               }),
             }),
           ],
@@ -2444,7 +2445,7 @@ export default {
                 url: that.imgUrl,
                 projection: projection,
                 imageExtent: extent,
-                imageSize: [x, y],
+                imageSize: that.glbExtent ? undefined : [x, y],
               }),
             }),
           ],
@@ -2515,7 +2516,7 @@ export default {
         } else {
           x = evt.coordinate[0];
           y = evt.coordinate[1];
-          if (x > that.imageWidth || x < 0 || y < 0 || y > that.imageHeight) {
+          if (!that.isInsideMap(x, y)) {
             // 超出地图，重新加载
             that.$message({
               message: that.$t("floormanagement.deploymap"),
@@ -3514,12 +3515,7 @@ export default {
           }
         }
 
-        if (
-          e.mapBrowserEvent.coordinate[0] - differX > that.imageWidth ||
-          e.mapBrowserEvent.coordinate[0] - differX < 0 ||
-          e.mapBrowserEvent.coordinate[1] - differY < 0 ||
-          e.mapBrowserEvent.coordinate[1] - differY > that.imageHeight
-        ) {
+        if (!that.isInsideMap(e.mapBrowserEvent.coordinate[0] - differX, e.mapBrowserEvent.coordinate[1] - differY)) {
           // 超出地图，重新加载
           that.$message({
             message: that.$t("floormanagement.Beyondthemap"),
@@ -5133,6 +5129,12 @@ export default {
     //计算距离
     calculatingDistance(e, menu_overlay) {
       this.removeClick();
+      if (this.glbExtent) {
+        this.distanceData.x = Math.round((e.values_.xy[0] - this.glbExtent[0]) * 100);
+        this.distanceData.y = Math.round((e.values_.xy[1] - this.glbExtent[1]) * 100);
+        this.showDistance = true;
+        return;
+      }
       this.distanceData.x = Math.round(
         (this.reallength / this.length) * e.values_.xy[0] * 100
       );
@@ -5833,6 +5835,7 @@ export default {
     },
     arrangeMaps(info, scope) {
       var that = this;
+      this.glbExtent = null;
       this.changeMajor = true;
       this.changeMinor = true;
       this.dobuleClick = true;
@@ -5857,6 +5860,31 @@ export default {
 
       this.groundid = info.id;
       this.buildid = info.buildid;
+      if (Number(info.maptype) === 3) {
+        const extent = [Number(info.length), Number(info.width), Number(info.reallength), Number(info.realwidth)];
+        const x = extent[2] - extent[0], y = extent[3] - extent[1];
+        if (!extent.every(Number.isFinite) || x <= 0 || y <= 0) {
+          this.$message.warning('3D 地图坐标范围无效');
+          this.$emit('change', false);
+          return;
+        }
+        const base = host.host.endsWith('/') ? host.host : host.host + '/';
+        const loading = this.$loading({ text: this.$t('glbUi.loadingMap') });
+        glbMapImage(base + 'indoormap/' + info.filetype).then(image => {
+          this.glbExtent = extent;
+          this.imgUrl = image;
+          this.length = this.reallength = x;
+          this.width = this.realwidth = y;
+          this.mapLength = x;
+          this.pendingMapInit = { x, y, info };
+          this.arrange = true;
+          this.searchInuse = 2;
+        }).catch(() => {
+          this.$message.error(this.$t('glbUi.loadCheck'));
+          this.$emit('change', false);
+        }).finally(() => loading.close());
+        return;
+      }
       if (info.maptype == 1) {
         const base = host.host && host.host.endsWith('/') ? host.host : (host.host + '/');
         this.imgUrl = base + "indoormap/" + info.filetype;

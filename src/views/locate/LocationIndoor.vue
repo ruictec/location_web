@@ -256,7 +256,9 @@
         class="mapConent page-panel"
         :class="{ 'is-map-hidden': !mapTypes }"
       >
-        <div id="allmap" ref="map" class="allmap">
+        <div id="allmap" ref="map" class="allmap" :class="{ 'has-glb': glbSrc }">
+          <IndoorGlbViewer v-if="glbSrc && mapTypes" :src="glbSrc"
+            :get-features="getGlbFeatures" :get-fences="getGlbFences" :sos="sostype" @pick="openFeatureInfo" />
           <div class="indoor-filter-anchor">
             <transition
               v-on:before-enter="beforeEnter"
@@ -790,6 +792,8 @@ import "fengmap/build/toolBarStyle.css";
 import { applyFengmapLocalLoad } from "../../utils/fengmapAssets";
 import { markRaw } from "vue";
 import host from "../../host";
+import IndoorGlbViewer from "../../components/IndoorGlbViewer.vue";
+import { indoorDeviceIcon } from "../../utils/indoorDeviceIcon";
 import { component as Fullscreen } from "vue-fullscreen";
 
 /** Vue3 Proxy 会破坏 fengmap WebGL 节点（modelViewMatrix / center.set），标记并修正 renderNode */
@@ -891,7 +895,7 @@ function deviceTypeKey(devtype) {
 }
 
 export default {
-  components: { Fullscreen, OfficeBuilding },
+  components: { Fullscreen, OfficeBuilding, IndoorGlbViewer },
   name: "LocationIndoor",
   data() {
     return {
@@ -1029,6 +1033,9 @@ export default {
       //3D地图相关
       groundListCopy: [], //用于3D地图的时候，设定新的对应关系
       newGround: "", //用于3D地图的时候新的对应关系里的新的楼层对应的
+      glbExtent: null,
+      glbSrc: "",
+      glbFloorToken: 0,
       mapTypes: true, //用于判断选择2d还是3d显示
       changemap: true,
       map3d: null,
@@ -1888,7 +1895,7 @@ export default {
           return;
         }
         // 2D
-        if (found.buildtypestr == "2D") {
+        if ((found.buildtypestr == "2D" || Number(found.buildtype) === 3)) {
           that.mapTypes = true;
           let data = {
             projectid: that.intoProjectid,
@@ -1913,7 +1920,7 @@ export default {
             that.tenantkey_A,
             that.tenantid_A,
             that.userName
-          ).then((res) => {
+          ).then(async (res) => {
             const base = host.host && host.host.endsWith('/') ? host.host : (host.host + '/');
             that.imgUrl = base + "indoormap/" + res.data.list[0].filetype;
 
@@ -1923,13 +1930,7 @@ export default {
             }
             that.destroyMap3d();
             that.loadingFun();
-            that.mapInit(
-              res.data.list[0].length,
-              res.data.list[0].width,
-              1200,
-              800,
-              mapInfo
-            );
+            if (!(await that.loadIndoorFloor(res.data.list[0], mapInfo))) return;
           });
         } else if (found.buildtypestr == "3D") {
           // 3D
@@ -2039,7 +2040,7 @@ export default {
                 var found = that.buildings.find(function (item) {
                   return item.id == res.data.buildid;
                 });
-                if (found.buildtypestr == "2D") {
+                if ((found.buildtypestr == "2D" || Number(found.buildtype) === 3)) {
                   that.mapTypes = true;
                   let data = {
                     projectid: that.intoProjectid,
@@ -2064,7 +2065,7 @@ export default {
                     that.tenantkey_A,
                     that.tenantid_A,
                     that.userName
-                  ).then((res) => {
+                  ).then(async (res) => {
                     const base = host.host && host.host.endsWith('/') ? host.host : (host.host + '/');
                     that.imgUrl =
                       base + "indoormap/" + res.data.list[0].filetype;
@@ -2073,13 +2074,7 @@ export default {
                     }
                     that.destroyMap3d();
                     that.loadingFun();
-                    that.mapInit(
-                      res.data.list[0].length,
-                      res.data.list[0].width,
-                      1200,
-                      800,
-                      mapInfo
-                    );
+                    if (!(await that.loadIndoorFloor(res.data.list[0], mapInfo))) return;
                     that.wsuri = host.ws + "map/" + that.searchList.deveui;
                     that.initWebsocketOne();
                   });
@@ -2954,6 +2949,44 @@ export default {
       }
     },
 
+    getGlbFeatures() {
+      if (!this.sourceMap || !this.layerMap) return [];
+      return Object.keys(this.sourceMap).flatMap(type =>
+        this.layerMap[type]?.getVisible() ? this.sourceMap[type].getFeatures() : []
+      );
+    },
+    getGlbFences() {
+      return (this.fenceManageList || []).filter(f => f.list?.length >= 3).map(f => {
+        const ring = f.list.map(p => [Number(p.pointX ?? p.x), Number(p.pointY ?? p.y)]);
+        ring.push(ring[0]);
+        return { ring, color: f.colour || "#ff0000", opacity: this.normalizeFenceOpacity(f.opacity) };
+      });
+    },
+    async loadIndoorFloor(floor, mapInfo) {
+      const token = ++this.glbFloorToken;
+      this.glbExtent = null;
+      this.glbSrc = "";
+      const base = host.host.endsWith('/') ? host.host : host.host + '/';
+      if (Number(floor.maptype) === 3 || Number(this.buildings.find(b => b.id == this.building)?.buildtype) === 3) {
+        const extent = [Number(floor.length), Number(floor.width), Number(floor.reallength), Number(floor.realwidth)];
+        if (!extent.every(Number.isFinite) || extent[2] <= extent[0] || extent[3] <= extent[1] || !floor.filetype) {
+          this.$message.warning(this.$t('glbUi.invalid'));
+          this.loading?.close();
+          return false;
+        }
+        this.glbExtent = extent;
+        this.glbSrc = base + 'indoormap/' + floor.filetype;
+        // OpenLayers retains the existing device data, animation and filtering logic.
+        // Its viewport is hidden while Three.js renders the GLB.
+        this.imgUrl = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/%3E';
+        this.mapInit(extent[2] - extent[0], extent[3] - extent[1], 1200, 800, mapInfo);
+      } else {
+        this.imgUrl = base + 'indoormap/' + floor.filetype;
+        this.mapInit(floor.length, floor.width, 1200, 800, mapInfo);
+      }
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return token === this.glbFloorToken;
+    },
     mapInit(x, y, maxX, maxY, mapInfo) {
       document.oncontextmenu = function (e) {
         return false;
@@ -2969,7 +3002,7 @@ export default {
       that.AllLayer = new OlLayerVector({
         source: that.AllSource,
       });
-      var extent = [0, 0, x, y];
+      var extent = this.glbExtent || [0, 0, x, y];
       var projection = new Projection({
         code: "xkcd-image",
         units: "pixels",
@@ -3198,6 +3231,8 @@ export default {
           deveui: info.deveui,
           devtype: info.devtype,
           battery: info.battery,
+          colour: info.colour,
+          status: info.status,
         });
 
         feature.setStyle(this.getFeatureStyle(type, info));
@@ -3211,6 +3246,8 @@ export default {
         feature.set("gpstime", info.gpstime);
         feature.set("battery", info.battery);
         feature.set("username", info.username);
+        feature.set("colour", info.colour);
+        feature.set("status", info.status);
         feature.setStyle(this.getFeatureStyle(type, info)); // 状态改变重新设 style
       }
     },
@@ -3246,29 +3283,7 @@ export default {
       return "../../../static/user1.png";
     },
     getFeatureStyle(type, info) {
-      let src = "";
-
-      if (type === "person") {
-        // 与室外 addIconMarker / 旧 2D addIconMarker 一致：告警跳转 sostype 用红色图标
-        if (this.sostype) {
-          src = "../../../static/usersos.png";
-        } else if (info.status === 3) {
-          src = "../../../static/user1down.png";
-        } else {
-          // 角色图标改用本地资源（原先是云端 VUE_APP_ASSET_BASE 拼接）
-          src = this.colourIcon(info.colour);
-        }
-      } else if (type === "asset") {
-        src = "../../../static/beacon1.png";
-      } else if (type === "tbox") {
-        if (this.sostype) {
-          src = "../../../static/tboxsos.png";
-        } else if (info.status === 3) {
-          src = "../../../static/tboxdown.png";
-        } else {
-          src = "../../../static/tbox.png";
-        }
-      }
+      const src = "../../../static/" + indoorDeviceIcon(type, info, this.sostype);
 
       return new OlStyleStyle({
         image: new OlStyleIcon({
@@ -3320,10 +3335,12 @@ export default {
 
     //地图上的点击事件
     mapClick() {
-      var that = this;
       this.map.on("click", (evt) => {
-        var feature = that.getClickableFeatureAtPixel(this.map, evt.pixel);
-
+        this.openFeatureInfo(this.getClickableFeatureAtPixel(this.map, evt.pixel));
+      });
+    },
+    openFeatureInfo(feature) {
+      var that = this;
         that.battery = "";
         if (feature) {
           if (feature.values_.type == 2) return;
@@ -3474,7 +3491,6 @@ export default {
             }
           }
         }
-      });
     },
     // utc转本地
     datetimecut(UTCDateString) {
@@ -3803,7 +3819,7 @@ export default {
               return item.id == that.buildingId;
             });
             //筛选首页点击的对应的楼栋，判断采用2D还是3D地图
-            if (found.buildtypestr == "2D") {
+            if ((found.buildtypestr == "2D" || Number(found.buildtype) === 3)) {
               that.mapTypes = true;
               that.getGroundLists(that.buildingId, that.homeGround);
             } else if (found.buildtypestr == "3D") {
@@ -3818,7 +3834,7 @@ export default {
               return item.id == that.buildingId;
             });
             //筛选首页点击的对应的楼栋，判断采用2D还是3D地图
-            if (found.buildtypestr == "2D") {
+            if ((found.buildtypestr == "2D" || Number(found.buildtype) === 3)) {
               that.mapTypes = true;
               that.getGroundLists(that.buildingId);
             } else if (found.buildtypestr == "3D") {
@@ -3833,7 +3849,7 @@ export default {
               return item.id == that.warningBuildingId;
             });
             //筛选对应的楼栋，判断采用2D还是3D地图
-            if (found.buildtypestr == "2D") {
+            if ((found.buildtypestr == "2D" || Number(found.buildtype) === 3)) {
               that.mapTypes = true;
               that.getGroundLists(that.warningBuildingId, that.warningGround);
             } else if (found.buildtypestr == "3D") {
@@ -3850,7 +3866,7 @@ export default {
             return;
           } else {
             // 默认选择第一栋楼,判断采用2D还是3D地图
-            if (that.buildings[0].buildtypestr == "2D") {
+            if ((that.buildings[0].buildtypestr == "2D" || Number(that.buildings[0].buildtype) === 3)) {
               that.mapTypes = true;
               that.getGroundLists(that.buildings[0].id);
             } else if (that.buildings[0].buildtypestr == "3D") {
@@ -3910,13 +3926,15 @@ export default {
         return;
       }
       this.map3dLoadToken += 1;
+      this.glbSrc = "";
+      this.glbFloorToken++;
       var found = this.buildings.find(function (item) {
         return item.id == val;
       });
       if (!found) {
         return;
       }
-      if (found.buildtypestr == "2D") {
+      if ((found.buildtypestr == "2D" || Number(found.buildtype) === 3)) {
         if (that.map) {
           that.map.setTarget("sss");
         }
@@ -4565,7 +4583,7 @@ export default {
           this.tenantkey_A,
           this.tenantid_A,
           this.userName
-        ).then((res) => {
+        ).then(async (res) => {
           if (res.code == 1001) {
             if (that.map) {
               that.map.setTarget("mapppppp");
@@ -4576,12 +4594,7 @@ export default {
                 base + "indoormap/" + res.data.list[0].filetype;
               that.groundid = res.data.list[0].id;
               that.loadingFun();
-              that.mapInit(
-                res.data.list[0].length,
-                res.data.list[0].width,
-                1200,
-                800
-              );
+              if (!(await that.loadIndoorFloor(res.data.list[0]))) return;
               that.wsuri = host.ws + "map/" + that.groundid;
               that.initWebsocket();
               if (that.intoProjectType == 1) {
@@ -5261,6 +5274,7 @@ export default {
       this.map = null;
     }
     this.map3dLoadToken += 1;
+    this.glbFloorToken++;
     this.destroyMap3d();
   },
 
@@ -5660,6 +5674,7 @@ a {
   width: 80vw !important;
   height: 80vh !important;
 }
+.allmap.has-glb :deep(.ol-viewport) { visibility: hidden; }
 .allmap,
 .fengMap {
   position: relative;

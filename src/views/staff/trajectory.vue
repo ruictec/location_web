@@ -71,7 +71,8 @@
         right="10px"
         @change="onMapStyleChange"
       />
-      <div id="allmap" ref="map" class="allmap"></div>
+      <GlbMapBackground v-if="glbSrc && !outDoor" :src="glbSrc" :map="map" />
+      <div ref="map" class="allmap" :class="{ 'glb-track-map': glbSrc && !outDoor }"></div>
     </div>
 
     <div class="progress_div">
@@ -120,11 +121,14 @@ import {
 } from "ol/style";
 // 用来添加相关文字描述的
 import MapLayerSwitcher from "../../components/map/MapLayerSwitcher";
+import GlbMapBackground from "../../components/GlbMapBackground.vue";
+import { markRaw } from "vue";
 import mapStyleMixin from "../../mixins/mapStyleMixin";
 export default {
   name: "trajectory",
   components: {
     MapLayerSwitcher,
+    GlbMapBackground,
   },
   mixins: [mapStyleMixin],
   data() {
@@ -141,6 +145,8 @@ export default {
       newActionTableData: [],
 
       imgUrl: "",
+      glbSrc: "",
+      glbExtent: null,
       map: null,
       mapName: "allmap",
 
@@ -978,10 +984,25 @@ export default {
         this.userName
       ).then((res) => {
         if (res.code == 1001) {
-          if (res.data.list[0].maptype == 1) {
+          const floor = res.data.list?.[0];
+          if (floor && [1, 3].includes(Number(floor.maptype))) {
             const base = host.host && host.host.endsWith('/') ? host.host : (host.host + '/');
-            that.imgUrl = base + "indoormap/" + res.data.list[0].filetype;
-            that.mapInit(res.data.list[0].length, res.data.list[0].width);
+            that.imgUrl = base + "indoormap/" + floor.filetype;
+            that.glbSrc = "";
+            that.glbExtent = null;
+            if (Number(floor.maptype) === 3) {
+              const extent = [Number(floor.length), Number(floor.width), Number(floor.reallength), Number(floor.realwidth)];
+              if (!floor.filetype || !extent.every(Number.isFinite) || extent[2] <= extent[0] || extent[3] <= extent[1]) {
+                that.mapSwitching = false;
+                that.$message.warning("GLB 地图文件或坐标范围无效");
+                return;
+              }
+              that.glbSrc = that.imgUrl;
+              that.glbExtent = extent;
+            }
+            that.mapInit(floor.length, floor.width);
+          } else {
+            that.mapSwitching = false;
           }
         }
       });
@@ -993,7 +1014,7 @@ export default {
         this.map.setTarget(undefined);
       }
       var that = this;
-      var extent = [0, 0, x, y];
+      var extent = this.glbExtent || [0, 0, x, y];
       var projection = new Projection({
         code: "xkcd-image",
         units: "pixels",
@@ -1005,8 +1026,9 @@ export default {
           this.$refs.map.style.height = "100%";
         }
 
-        this.map = new Map({
-          layers: [
+        if (!this.$refs.map) return;
+        this.map = markRaw(new Map({
+          layers: that.glbSrc ? [] : [
             new ImageLayer({
               source: new Static({
                 url: that.imgUrl,
@@ -1015,14 +1037,14 @@ export default {
               }),
             }),
           ],
-          target: this.mapName,
+          target: this.$refs.map,
           view: new View({
             projection: projection,
             center: getCenter(extent),
             zoom: 1,
-            maxZoom: 6,
+            maxZoom: that.glbSrc ? 24 : 6,
           }),
-        });
+        }));
         that.addLayers();
         that.refreshMapSize();
         // 嵌入分栏布局时先按容器尺寸 fit，避免室内图只占一小块
@@ -1033,7 +1055,7 @@ export default {
               that.map.getView().fit(extent, {
                 size,
                 padding: [16, 16, 16, 16],
-                maxZoom: 6,
+                maxZoom: that.glbSrc ? 24 : 6,
               });
             }
           }
@@ -1837,7 +1859,7 @@ export default {
               that.userName
             ).then((res) => {
               if (res.code == 1001) {
-                if (res.data.list[0].maptype == 1) {
+                if ([1, 3].includes(Number(res.data.list[0].maptype))) {
                   // 有楼层id，开始室内轨迹
                   that.outDoor = false;
                   that.getPointAndNearLists(
@@ -2067,6 +2089,8 @@ export default {
     },
     // 室外地图
     initMap() {
+      this.glbSrc = "";
+      this.glbExtent = null;
       let that = this;
       this.unbindMoveFeature();
       if (this.map) {
@@ -2077,7 +2101,7 @@ export default {
       );
       setTimeout(() => {
         this.map = new Map({
-          target: "allmap",
+          target: that.$refs.map,
           layers: [...that.outdoorBaseLayers],
           view: new View({
             projection: "EPSG:4326",
@@ -2117,7 +2141,7 @@ export default {
             view.fit(extent, {
               size,
               padding: [16, 16, 16, 16],
-              maxZoom: 6,
+              maxZoom: this.glbSrc ? 24 : 6,
             });
           }
         }
@@ -2305,6 +2329,7 @@ export default {
   height: 28px !important;
   flex: 0 0 auto !important;
 }
+.glb-track-map { position: relative; z-index: 1; background-color: transparent !important; }
 .mapContent {
   margin: 0 !important;
   width: 100%;

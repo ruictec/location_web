@@ -84,9 +84,10 @@
                   }}</el-button>
                 </li>
                 <li v-show="mapType3">
-                  <el-button id="maptype3" size="small">{{
-                    $t("build.Set3D")
-                  }}</el-button>
+                  <el-button id="maptype3" size="small">{{ $t('glbUi.setFeng') }}</el-button>
+                </li>
+                <li v-show="mapType3">
+                  <el-button id="maptypeGlb" size="small">{{ $t('glbUi.set3d') }}</el-button>
                 </li>
               </ul>
             </div>
@@ -1109,7 +1110,7 @@ export default {
         text: this.createMarkerText(
           mapInfo.buildtype == 1
             ? mapInfo.building
-            : mapInfo.building + "(3D)"
+            : mapInfo.building + (mapInfo.buildtype == 2 ? "(" + this.$t("glbUi.hummingbird") + ")" : "(3D)")
         ),
       });
 
@@ -1445,7 +1446,8 @@ export default {
           that.mapType3 = false;
           if (
             (feature.values_.buildtype == 1 ||
-              feature.values_.buildtype == 2) &&
+              feature.values_.buildtype == 2 ||
+              feature.values_.buildtype == 3) &&
             (that.contrForPrionum == 3 || that.contrForPrionum == 4)
           ) {
             that.mapType3 = true;
@@ -1466,7 +1468,10 @@ export default {
               that.editFeature(feature, menu_overlay);
             });
             $("#maptype3").click(function () {
-              that.setMaptype3D(feature, menu_overlay);
+              that.setMaptype3D(feature, menu_overlay, 2);
+            });
+            $("#maptypeGlb").click(function () {
+              that.setMaptype3D(feature, menu_overlay, 3);
             });
             $("#maptype2").click(function () {
               that.setMaptype2D(feature, menu_overlay);
@@ -1485,6 +1490,7 @@ export default {
       $("#del").unbind("click");
       $("#edit").unbind("click");
       $("#maptype3").unbind("click");
+      $("#maptypeGlb").unbind("click");
       $("#maptype2").unbind("click");
       $("#triggerAlarm").unbind("click");
       $("#cancelAlarm").unbind("click");
@@ -1535,9 +1541,9 @@ export default {
       });
     },
     // 设置地图类型（2D，3D）
-    setMaptype3D(feature, menu_overlay) {
+    setMaptype3D(feature, menu_overlay, buildtype = 2) {
       var that = this;
-      this.$confirm(this.$t("build.Set3Dtet"), this.$t("Building.tips"), {
+      this.$confirm(buildtype === 3 ? this.$t('glbUi.confirm3d') : this.$t('glbUi.confirmFeng'), this.$t("Building.tips"), {
         customClass: "device-message-box",
         confirmButtonClass: "device-message-confirm",
         cancelButtonClass: "device-message-cancel",
@@ -1550,7 +1556,7 @@ export default {
           let data = {
             id: feature.values_.id,
             building: feature.values_.building,
-            buildtype: 2,
+            buildtype,
             longi: feature.values_.longi,
             lati: feature.values_.lati,
             src: feature.values_.src,
@@ -1567,7 +1573,7 @@ export default {
                 message: that.$t("Building.Setsuccessfully"),
                 type: "success",
               });
-              feature.values_.buildtype = 2;
+              feature.values_.buildtype = buildtype;
               feature.setStyle(
                 new OlStyleStyle({
                   image: new OlStyleIcon({
@@ -1576,7 +1582,7 @@ export default {
                     scale: 1,
                   }),
                   // 设置图片下面显示字体的样式和内容
-                  text: that.createMarkerText(feature.values_.building + "(3D)"),
+                  text: that.createMarkerText(feature.values_.building + (buildtype === 3 ? "(3D)" : "(" + this.$t("glbUi.hummingbird") + ")")),
                 })
               );
             } else {
@@ -1830,7 +1836,7 @@ export default {
       this.oldEditBUilding = feature.values_.building;
       this.editFeatureInfo = feature;
       this.showAllGround = feature.values_.allGround;
-      this.showAllGroundEdit = feature.values_.buildtype == 1 ? false : true;
+      this.showAllGroundEdit = Number(feature.values_.buildtype) === 2;
       this.edit = true;
     },
     editCancel() {
@@ -1931,7 +1937,7 @@ export default {
               text: that.createMarkerText(
                 that.editFeatureInfo.values_.buildtype == 1
                   ? that.editData.building
-                  : that.editData.building + "(3D)"
+                  : that.editData.building + (that.editFeatureInfo.values_.buildtype == 2 ? "(" + this.$t("glbUi.hummingbird") + ")" : "(3D)")
               ),
             })
           );

@@ -4060,6 +4060,12 @@ export default {
     },
     arrangcancel3D() {
       let that = this;
+      if (!this.map3d) {
+        this.arrange3D = false;
+        this.dobuleClick = false;
+        this.$emit("change", false);
+        return;
+      }
       let goBack = false;
       that.clearIndoorFences3d();
       that.fenceManageList = [];
@@ -4074,7 +4080,7 @@ export default {
       ).then((res) => {
         if (res.code == 1001) {
           if (res.data.length == 0 || res.data.length == 1) {
-            that.map3d.dispose();
+            that.map3d?.dispose();
             that.map3d = null;
             that.arrange3D = false;
             that.dobuleClick = false;
@@ -4106,7 +4112,7 @@ export default {
                 that.arrange3D = false;
                 that.dobuleClick = false;
                 that.$emit("change", false);
-                that.map3d.dispose();
+                that.map3d?.dispose();
                 that.map3d = null;
                 return;
               })
@@ -4117,7 +4123,7 @@ export default {
             that.arrange3D = false;
             that.dobuleClick = false;
             that.$emit("change", false);
-            that.map3d.dispose();
+            that.map3d?.dispose();
             that.map3d = null;
           }
         }

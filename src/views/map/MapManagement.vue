@@ -68,9 +68,8 @@
                     <el-button size="small" type="primary" @click="addMap2D()">{{
                       $t("mapmanagements.sDmap")
                     }}</el-button>
-                    <el-button type="primary" size="small" @click="addMap3D()">{{
-                      $t("mapmanagements.tDmap")
-                    }}</el-button>
+                    <el-button type="primary" size="small" @click="addMap3D()">{{ $t('glbUi.hummingbird') }}</el-button>
+                    <el-button type="primary" size="small" @click="openGlbMap()">{{ $t('glbUi.map3d') }}</el-button>
                   </div>
                   <template #reference><el-button type="primary" class="del move">{{
                     $t("mapmanagements.Addmap")
@@ -131,9 +130,8 @@
                     <el-button size="small" type="primary" @click="addMap2D()">{{
                       $t("mapmanagements.sDmap")
                     }}</el-button>
-                    <el-button type="primary" size="small" @click="addMap3D()">{{
-                      $t("mapmanagements.tDmap")
-                    }}</el-button>
+                    <el-button type="primary" size="small" @click="addMap3D()">{{ $t('glbUi.hummingbird') }}</el-button>
+                    <el-button type="primary" size="small" @click="openGlbMap()">{{ $t('glbUi.map3d') }}</el-button>
                   </div>
                   <template #reference><el-button type="primary" class="del move">{{
                     $t("mapmanagements.Addmap")
@@ -461,6 +459,63 @@
             </div>
           </div>
 
+          <el-dialog :title="$t('glbUi.edit')" width="760px" v-model="editGlb" @closed="closeEditGlb">
+            <GlbPreview v-if="editGlb" :src="editGlbSrc" />
+            <el-form label-width="130px" style="margin-top: 16px">
+              <el-form-item :label="$t('glbUi.name')" required><el-input v-model="editData.mapname" :disabled="passEdit" /></el-form-item>
+              <el-form-item v-for="field in glbBoundsFields" :key="field.key" :label="field.label">
+                <el-input :model-value="editData[field.key]" readonly />
+              </el-form-item>
+              <el-form-item v-if="!passEdit && !changeImg" :label="$t('glbUi.replace')">
+                <div>
+                  <p>{{ $t('glbUi.unit') }}</p>
+                  <el-upload ref="editGlbUpload" :action="ImagePathEdit" :headers="myHeaderEdit"
+                    :data="glbEditPayload" :auto-upload="false" :show-file-list="false" accept=".glb,model/gltf-binary"
+                    :limit="1" :on-change="onEditGlbChange" :before-upload="beforeGlbUpload"
+                    :on-success="onEditGlbSuccess" :on-error="onEditGlbError">
+                    <el-button>{{ $t('glbUi.select') }}</el-button>
+                  </el-upload>
+                  <span v-if="editGlbFile">{{ editGlbFile.name }}</span>
+                </div>
+              </el-form-item>
+              <el-form-item :label="$t('mapmanagements.sensitivity')"><el-input v-model="editData.distance" /></el-form-item>
+              <el-form-item :label="$t('mapmanagements.activity')"><el-input v-model="editData.active" /></el-form-item>
+              <el-form-item v-if="passEdit" :label="$t('glbUi.systemMemo')"><el-input type="textarea" v-model="editData.sysmemo" maxlength="64" /></el-form-item>
+              <el-form-item v-else :label="$t('glbUi.memo')"><el-input type="textarea" v-model="editData.memo" maxlength="64" /></el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="editGlb = false">{{ $t('glbUi.cancel') }}</el-button>
+              <el-button type="primary" :loading="glbSubmitting" @click="submitEditGlb">{{ $t('glbUi.confirm') }}</el-button>
+            </template>
+          </el-dialog>
+          <el-dialog :title="$t('glbUi.add')" width="560px" v-model="addGlb" @close="closeGlbMap">
+            <el-form label-width="130px" :model="addData">
+              <el-form-item :label="$t('glbUi.name')" required><el-input v-model="addData.mapname" :placeholder="$t('glbUi.enterName')" /></el-form-item>
+              <el-form-item v-for="field in glbBoundsFields" :key="field.key" :label="field.label">
+                <el-input :model-value="addData[field.key]" readonly :placeholder="$t('glbUi.auto')" />
+              </el-form-item>
+              <el-form-item :label="$t('glbUi.model')">
+                <div>
+                  <p style="color: #b7791f; margin: 0 0 8px">{{ $t('glbUi.plane') }}</p>
+                  <el-upload ref="glbUpload" :action="ImagePath" :headers="myHeader" :data="glbUploadData"
+                    accept=".glb,model/gltf-binary" :limit="1" :auto-upload="false" :show-file-list="false"
+                    :on-change="onGlbChange" :on-remove="onGlbRemove" :on-exceed="handleExceed" :before-upload="beforeGlbUpload"
+                    :on-progress="onGlbProgress" :on-success="onGlbSuccess" :on-error="onGlbError">
+                    <el-button>{{ $t('glbUi.select') }}</el-button>
+                  </el-upload>
+                  <div v-if="glbFile" style="margin-top: 8px; overflow-wrap: anywhere">{{ glbFile.name }}</div>
+                  <el-progress v-if="glbSubmitting" :percentage="glbProgress" style="margin-top: 8px" />
+                </div>
+              </el-form-item>
+              <el-form-item :label="$t('mapmanagements.sensitivity')"><el-input v-model="addData.distance" /></el-form-item>
+              <el-form-item :label="$t('mapmanagements.activity')"><el-input v-model="addData.active" /></el-form-item>
+              <el-form-item :label="$t('glbUi.memo')"><el-input v-model="addData.memo" type="textarea" :rows="3" /></el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="addGlb = false">{{ $t('glbUi.cancel') }}</el-button>
+              <el-button type="primary" :loading="glbSubmitting" @click="submitGlbMap">{{ $t('glbUi.addButton') }}</el-button>
+            </template>
+          </el-dialog>
           <!-- 添加2D -->
           <el-dialog
             class="device-dialog"
@@ -1525,6 +1580,9 @@ import Project from "../../components/project/project";
 
 import host from "../../host";
 import { markRaw } from "vue";
+import GlbPreview from '../../components/GlbPreview.vue';
+import { Box3, Vector3 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 import "ol/ol.css";
 import Map from "ol/Map";
@@ -1550,6 +1608,7 @@ import {
 } from "../../axios/api";
 export default {
   components: {
+    GlbPreview,
     Menu,
     Project,
   },
@@ -1578,6 +1637,24 @@ export default {
       currentPage1: 1,
       total: 0,
       add2D: false,
+      addGlb: false,
+      editGlb: false,
+      editGlbSrc: '',
+      editGlbObjectUrl: '',
+      editGlbFile: null,
+      glbEditPayload: {},
+      glbSubmitting: false,
+      glbProgress: 0,
+      glbFile: null,
+      glbUploadData: {},
+      glbReadSequence: 0,
+      glbReading: false,
+      glbBoundsFields: [
+        { key: 'length', label: this.$t('glbUi.minX') },
+        { key: 'width', label: this.$t('glbUi.minY') },
+        { key: 'reallength', label: this.$t('glbUi.maxX') },
+        { key: 'realwidth', label: this.$t('glbUi.maxY') },
+      ],
       add3D: false,
       add3DSubmitting: false, // 添加3D：加载地图取尺寸并提交中
       edit3DSubmitting: false, // 编辑3D：从已加载地图取尺寸并提交中
@@ -2400,6 +2477,122 @@ export default {
       }
       this.choseMap = false;
     },
+    openGlbMap() {
+      this.addMap();
+      this.glbFile = null;
+      this.addData.maptype = 3;
+      this.addGlb = true;
+    },
+    closeGlbMap() {
+      this.glbReadSequence++;
+      this.glbReading = false;
+      this.$refs.glbUpload?.clearFiles();
+      this.glbFile = null;
+      this.glbUploadData = {};
+      this.glbSubmitting = false;
+    },
+    async onGlbChange(file) {
+      if (file.status !== 'ready') return;
+      if (!/\.glb$/i.test(file.name)) {
+        this.$message.warning(this.$t('glbUi.only'));
+        this.$refs.glbUpload?.clearFiles();
+        this.glbFile = null;
+        return;
+      }
+      this.glbFile = file.raw;
+      const sequence = ++this.glbReadSequence;
+      this.glbReading = true;
+      try {
+        const buffer = await file.raw.arrayBuffer();
+        const gltf = await new GLTFLoader().parseAsync(buffer, '');
+        const bounds = new Box3().setFromObject(gltf.scene);
+        if (bounds.isEmpty()) throw new Error('模型没有几何数据');
+        if (sequence !== this.glbReadSequence) return;
+        // Convert glTF Y-up to the map's XY plane (X, -Z).
+        this.addData.length = bounds.min.x;
+        this.addData.width = -bounds.max.z;
+        this.addData.reallength = bounds.max.x;
+        this.addData.realwidth = -bounds.min.z;
+        gltf.scene.traverse(object => {
+          object.geometry?.dispose();
+          if (object.material) (Array.isArray(object.material) ? object.material : [object.material]).forEach(material => material.dispose());
+        });
+      } catch (error) {
+        if (sequence === this.glbReadSequence) {
+          this.$message.error(this.$t('glbUi.read'));
+          this.glbFile = null;
+          this.$refs.glbUpload?.clearFiles();
+        }
+      } finally {
+        if (sequence === this.glbReadSequence) this.glbReading = false;
+      }
+    },
+    beforeGlbUpload(file) {
+      return /\.glb$/i.test(file.name);
+    },
+    onGlbRemove() {
+      this.glbReadSequence++;
+      this.glbReading = false;
+      this.glbFile = null;
+      ['length', 'width', 'reallength', 'realwidth'].forEach(key => { this.addData[key] = ''; });
+    },
+    submitGlbMap() {
+      if (this.glbReading) {
+        this.$message.warning(this.$t('glbUi.reading'));
+        return;
+      }
+      const data = this.addData;
+      if (!data.mapname.trim() || !this.glbFile) {
+        this.$message.warning(this.$t('glbUi.required'));
+        return;
+      }
+      const values = [data.length, data.width, data.reallength, data.realwidth];
+      if (values.some(v => v === '' || v == null || !Number.isFinite(Number(v))) ||
+          Number(data.length) >= Number(data.reallength) || Number(data.width) >= Number(data.realwidth)) {
+        this.$message.warning(this.$t('glbUi.range'));
+        return;
+      }
+      data.maptype = 3;
+      this.glbUploadData = {
+        maptype: 3,
+        mapname: data.mapname.trim(),
+        tenantid: data.tenantid,
+        projectid: data.projectid,
+        length: data.length,
+        width: data.width,
+        reallength: data.reallength,
+        realwidth: data.realwidth,
+        distance: data.distance,
+        active: data.active,
+        scale: 1,
+        memo: data.memo,
+      };
+      this.glbSubmitting = true;
+      this.glbProgress = 0;
+      this.$nextTick(() => this.$refs.glbUpload.submit());
+    },
+    onGlbProgress(event) {
+      this.glbProgress = Math.min(100, Math.round(event.percent || 0));
+    },
+    onGlbSuccess(response) {
+      this.glbSubmitting = false;
+      if (response.code == 1001) {
+        this.$message.success(this.$t('mapmanagement.addsuccess'));
+        this.addGlb = false;
+        this.getMapInfoLists();
+        this.getSearchMapInfoList();
+      } else {
+        this.$message.error(response.msg || '添加失败');
+        this.$refs.glbUpload?.clearFiles();
+        this.glbFile = null;
+      }
+    },
+    onGlbError() {
+      this.glbSubmitting = false;
+      this.glbFile = null;
+      this.$refs.glbUpload?.clearFiles();
+      this.$message.error(this.$t('glbUi.upload'));
+    },
     // 添加2D 地图
     addMap2D() {
       this.addMap();
@@ -2726,6 +2919,22 @@ export default {
     //编辑
     editMap(index) {
       var that = this;
+      const row = this.tableData[index];
+      if (Number(row.maptype) === 3) {
+        this.changeImg = row.inuseNum > 0;
+        this.passEdit = this.contrForPrionum == 1 || this.contrForPrionum == 2;
+        this.editData = {
+          mapid: row.mapid, maptype: 3, mapname: row.mapname, projectid: row.projectid,
+          tenantid: row.tenantid, length: row.length, width: row.width,
+          reallength: row.reallength, realwidth: row.realwidth,
+          distance: row.distance, active: row.active, scale: 1,
+          memo: row.memo, sysmemo: row.sysmemo,
+        };
+        const base = host.host.endsWith('/') ? host.host : host.host + '/';
+        this.editGlbSrc = base + 'indoormap/' + row.filetype;
+        this.editGlb = true;
+        return;
+      }
       // 避免添加弹框残留图片影响编辑预览
       this.fileListAdd = [];
       this.clearPendingMapImage();
@@ -2828,6 +3037,92 @@ export default {
           this.loading = true;
         }
       }
+    },
+    closeEditGlb() {
+      this.glbReadSequence++;
+      if (this.editGlbObjectUrl) URL.revokeObjectURL(this.editGlbObjectUrl);
+      this.editGlbObjectUrl = '';
+      this.editGlbSrc = '';
+      this.editGlbFile = null;
+      this.$refs.editGlbUpload?.clearFiles();
+      this.glbEditPayload = {};
+    },
+    async onEditGlbChange(file) {
+      if (file.status !== 'ready') return;
+      if (!/\.glb$/i.test(file.name)) {
+        this.$message.warning(this.$t('glbUi.only'));
+        this.$refs.editGlbUpload?.clearFiles();
+        return;
+      }
+      const sequence = ++this.glbReadSequence;
+      this.glbReading = true;
+      try {
+        const gltf = await new GLTFLoader().parseAsync(await file.raw.arrayBuffer(), '');
+        const bounds = new Box3().setFromObject(gltf.scene);
+        if (bounds.isEmpty()) throw new Error('empty');
+        if (sequence !== this.glbReadSequence) return;
+        this.editData.length = bounds.min.x;
+        this.editData.width = -bounds.max.z;
+        this.editData.reallength = bounds.max.x;
+        this.editData.realwidth = -bounds.min.z;
+        gltf.scene.traverse(o => {
+          o.geometry?.dispose();
+          if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose());
+        });
+        if (this.editGlbObjectUrl) URL.revokeObjectURL(this.editGlbObjectUrl);
+        this.editGlbFile = file.raw;
+        this.editGlbObjectUrl = URL.createObjectURL(file.raw);
+        this.editGlbSrc = this.editGlbObjectUrl;
+      } catch (error) {
+        if (sequence === this.glbReadSequence) {
+          this.$message.error(this.$t('glbUi.read'));
+          this.$refs.editGlbUpload?.clearFiles();
+        }
+      } finally {
+        if (sequence === this.glbReadSequence) this.glbReading = false;
+      }
+    },
+    async submitEditGlb() {
+      if (this.glbReading || this.glbSubmitting) return;
+      const data = this.editData;
+      if (!data.mapname?.trim()) { this.$message.warning(this.$t('glbUi.enterName')); return; }
+      this.glbEditPayload = {
+        mapid: data.mapid, maptype: 3, mapname: data.mapname.trim(), projectid: data.projectid,
+        tenantid: data.tenantid, length: data.length, width: data.width,
+        reallength: data.reallength, realwidth: data.realwidth, distance: data.distance,
+        active: data.active, scale: 1, memo: data.memo, sysmemo: data.sysmemo,
+      };
+      this.glbSubmitting = true;
+      if (this.editGlbFile) {
+        await this.$nextTick();
+        this.$refs.editGlbUpload.submit();
+        return;
+      }
+      try {
+        const res = await updateMapInfo(this.glbEditPayload, this.tenantkey_A, this.tenantid_A, this.userName);
+        if (res.code == 1001) this.finishEditGlb();
+        else this.$message.error(res.msg || '编辑失败');
+      } catch (error) {
+        this.$message.error('编辑失败');
+      } finally {
+        this.glbSubmitting = false;
+      }
+    },
+    finishEditGlb() {
+      this.glbSubmitting = false;
+      this.editGlb = false;
+      this.$message.success(this.$t('mapmanagement.editsuccess'));
+      this.getMapInfoLists();
+      this.getSearchMapInfoList();
+    },
+    onEditGlbSuccess(res) {
+      this.glbSubmitting = false;
+      if (res.code == 1001) this.finishEditGlb();
+      else this.$message.error(res.msg || '编辑失败');
+    },
+    onEditGlbError() {
+      this.glbSubmitting = false;
+      this.$message.error(this.$t('glbUi.upload'));
     },
     //系统级管理员编辑确定
     editTrue(editData) {

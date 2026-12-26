@@ -26,6 +26,7 @@
           <div class="containers ground-details-map" style="width: 100%; height: 95%">
             <div v-if="mapTypes" class="mapConent page-panel">
               <div id="allmap" ref="map" class="allmap">
+                <GlbPreview v-if="glbMode" class="ground-glb-preview" :src="glbSrc" :markers="glbMarkers" />
                 <!-- 楼栋选择 -->
                 <div class="selectBuild">
                   <el-select
@@ -192,6 +193,7 @@ import "fengmap/build/fengmap.plugin.markers.min";
 import "fengmap/build/toolBarStyle.css";
 import { applyFengmapLocalLoad } from "../../utils/fengmapAssets";
 import { markRaw } from "vue";
+import GlbPreview from "../../components/GlbPreview.vue";
 
 import {
   getBuildingByProjectid,
@@ -224,6 +226,7 @@ import Text from "ol/style/Text";
 import Fill from "ol/style/Fill";
 export default {
   components: {
+    GlbPreview,
     Menu,
     Project,
   },
@@ -258,6 +261,11 @@ export default {
       newGround: "", //用于3D地图的时候新的对应关系里的新的楼层对应的
       //3D 地图相关
       mapTypes: true,
+      glbMode: false,
+      glbSrc: "",
+      glbMarkers: [],
+      glbDevices: [],
+      glbLoadToken: 0,
       map3d: null,
       fmapId: "",
       themeId: "",
@@ -294,6 +302,10 @@ export default {
           break;
       }
       let that = this;
+      if (this.glbMode) {
+        this.updateGlbMarkers();
+        return;
+      }
       if (this.mapTypes) {
         that.delFeature();
         setTimeout(() => {
@@ -608,7 +620,7 @@ export default {
             let found = that.buildings.find(function (item) {
               return item.id == that.buildingId;
             });
-            if (found.buildtype == 1) {
+            if (found.buildtype == 1 || found.buildtype == 3) {
               that.getGroundLists(that.buildingId);
             } else if (found.buildtype == 2) {
               that.getMapid(that.buildingId);
@@ -617,7 +629,7 @@ export default {
               });
             }
           } else {
-            if (that.buildings[0].buildtype == 1) {
+            if (that.buildings[0].buildtype == 1 || that.buildings[0].buildtype == 3) {
               that.getGroundLists(that.buildings[0].id);
             } else if (that.buildings[0].buildtype == 2) {
               that.getMapid(that.buildings[0].id);
@@ -675,7 +687,7 @@ export default {
         building: this.lastValidBuilding,
         mapTypes: this.lastValidMapTypes,
       };
-      if (found.buildtype == 1) {
+      if (found.buildtype == 1 || found.buildtype == 3) {
         this.$nextTick(() => {
           this.getGroundLists(val, revertContext);
         });
@@ -728,6 +740,15 @@ export default {
     //获取楼层
     getGroundLists(val, revertContext) {
       var that = this;
+      this.glbMode = Number(this.buildings.find(item => item.id == val)?.buildtype) === 3;
+      if (this.glbMode && this.map) {
+        this.map.setTarget(null);
+        this.map = null;
+      }
+      this.glbSrc = "";
+      this.glbMarkers = [];
+      this.glbDevices = [];
+      this.glbLoadToken++;
       const fromUserChange = !!revertContext;
 
       this.isactive = val;
@@ -776,6 +797,8 @@ export default {
     // 获取楼层3D
     getGroundLists3D(build, ground, revertContext) {
       var that = this;
+      this.glbMode = false;
+      this.glbLoadToken++;
       const loadToken = this.map3dLoadToken;
       that.groundListCopy = [];
       const fromUserChange = !!revertContext;
@@ -1281,6 +1304,11 @@ export default {
         this.userName
       ).then((res) => {
         if (res.code == 1001) {
+          if (that.glbMode) {
+            const floor = val ? res.data.list[0] : res.data.list.find(item => item.id == that.groundId);
+            if (floor) that.loadGlbFloor(floor, val);
+            return;
+          }
           if (val) {
             if (res.data.list.length > 0) {
               const base = host.host && host.host.endsWith('/') ? host.host : (host.host + '/');
@@ -1319,6 +1347,44 @@ export default {
           }
         }
       });
+    },
+    async loadGlbFloor(floor, val) {
+      const token = ++this.glbLoadToken;
+      this.isactiveGround = val || floor.ground;
+      this.groundid = floor.id;
+      this.gwnum = floor.gwnum;
+      this.bnum = floor.bnum;
+      const base = host.host.endsWith('/') ? host.host : host.host + '/';
+      this.glbSrc = base + 'indoormap/' + floor.filetype;
+      this.showOptions = true;
+      this.glbMarkers = [];
+      this.glbDevices = [];
+      try {
+        const res = await getDevAndOtherList({
+          projectype: this.intoProjectType, groundid: floor.id, projectid: this.intoProjectid,
+          inallot: 1, inuse: 1,
+        }, this.tenantkey_A, this.tenantid_A, this.userName);
+        if (token !== this.glbLoadToken || res.code != 1001) return;
+        this.glbDevices = [...(res.data.devList || []), ...(res.data.otherList || [])];
+        this.updateGlbMarkers();
+      } catch (error) {
+        if (token === this.glbLoadToken) this.$message.error(this.$t('glbUi.fetch'));
+      }
+    },
+    updateGlbMarkers() {
+      this.glbMarkers = this.glbDevices.map(item => {
+            const x = item.devtype || this.intoProjectType == 2 ? item.lastx : item.longi;
+            const y = item.devtype || this.intoProjectType == 2 ? item.lasty : item.lati;
+            let icon = this.intoProjectType == 2 ? 'gateway.png' : 'beacon.png';
+            if (item.devtype) icon = ({ 1: 'assetGateway.png', 2: 'aoa.png', 3: 'smoke.png', 4: 'alarm.png', 6: 'camera.png' })[item.devtype] || icon;
+            else if (item.type == 2 && this.intoProjectType == 1) icon = 'beacon_sos.png';
+            else if (item.clockin == 1) icon = 'clock.png';
+            const name = this.showOption == 2 ? item.major + '/' + item.minor
+              : this.showOption == 3 ? parseInt(item.major, 16) + '/' + parseInt(item.minor, 16)
+              : this.showOption == 4 ? (item.alias || item.deveui) + (item.tranche ? '/' + item.tranche : '')
+              : (item.alias || item.deveui);
+            return { x, y, name, icon };
+          }).filter(item => item.x != null && item.y != null);
     },
 
     //反向项目获取地图上已布置的设备
@@ -1540,6 +1606,7 @@ li {
   z-index: 12;
 }
 
+.ground-glb-preview { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 /* 覆盖 App.vue 全局 * { margin: 0 auto }，避免 flex 子项被收成半宽 */
 .ground-details-map > .mapConent,
 .ground-details-map > .mapConentD {

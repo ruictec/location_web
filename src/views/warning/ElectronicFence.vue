@@ -419,14 +419,14 @@
                       >{{ $t("warning.EndEdit") }}</el-button>
                     <!-- 2D地图按钮 -->
                     <el-button
-                      v-if="currentGroundInfo && currentGroundInfo.maptype == 1 && !isEditingFence2d && !isEditFromList"
+                      v-if="currentGroundInfo && [1, 3].includes(Number(currentGroundInfo.maptype)) && !isEditingFence2d && !isEditFromList"
                       type="primary"
                       @click="toggleCreateFence2d"
                       style="width: 120px; height: 30px"
                       size="small"
                       >{{ isCreatingFence2d ? $t("warning.End") : $t("warning.CreateFence") }}</el-button>
                     <el-button
-                      v-if="currentGroundInfo && currentGroundInfo.maptype == 1 && isEditingFence2d"
+                      v-if="currentGroundInfo && [1, 3].includes(Number(currentGroundInfo.maptype)) && isEditingFence2d"
                       type="primary"
                       @click="toggleEditFence2d"
                       style="width: 120px; height: 30px; margin-left: 10px"
@@ -436,9 +436,15 @@
                 </div>
                 <div style="width: 100%; margin-top: 12px">
                   <div class="indoor-map-container">
-                    <!-- 2D地图容器 -->
+                    <!-- GLB 使用实时俯视渲染，围栏交互复用平面地图 -->
+                    <GlbMapBackground
+                      v-if="currentGroundInfo && Number(currentGroundInfo.maptype) === 3 && imgUrl"
+                      :src="imgUrl" :map="map2d"
+                    />
+                    <!-- 2D / GLB 围栏交互容器 -->
                     <div
-                      v-if="currentGroundInfo && currentGroundInfo.maptype == 1"
+                      v-if="currentGroundInfo && [1, 3].includes(Number(currentGroundInfo.maptype))"
+                      :class="{ 'is-glb-map': Number(currentGroundInfo.maptype) === 3 }"
                       id="indoorMap2d"
                       ref="indoorMap2d"
                       class="map-container-2d"
@@ -614,8 +620,9 @@ import {
 } from "../../axios/api";
 import { fromLonLat, toLonLat } from "ol/proj";
 import MapLayerSwitcher from "../../components/map/MapLayerSwitcher";
+import GlbMapBackground from "../../components/GlbMapBackground.vue";
 export default {
-  components: {
+  components: { GlbMapBackground,
     Menu,
     Data,
     MapLayerSwitcher,
@@ -1117,7 +1124,14 @@ export default {
       this.imageWidth = groundInfo.length || 1000;
       this.imageHeight = groundInfo.width || 1000;
       
-      var extent = [0, 0, this.imageWidth, this.imageHeight];
+      const isGlb = Number(groundInfo.maptype) === 3;
+      var extent = isGlb
+        ? [Number(groundInfo.length), Number(groundInfo.width), Number(groundInfo.reallength), Number(groundInfo.realwidth)]
+        : [0, 0, this.imageWidth, this.imageHeight];
+      if (isGlb && (!extent.every(Number.isFinite) || extent[2] <= extent[0] || extent[3] <= extent[1])) {
+        this.$message.warning(this.$t('glbUi.bounds'));
+        return;
+      }
       var projection = new Projection({
         code: "xkcd-image",
         units: "pixels",
@@ -1149,15 +1163,15 @@ export default {
           source: that.vectorSource2d,
         });
         
-        that.map2d = new Map({
+        that.map2d = markRaw(new Map({
           layers: [
-            new ImageLayer({
+            ...(!isGlb ? [new ImageLayer({
               source: new Static({
                 url: this.imgUrl,
                 projection: projection,
                 imageExtent: extent,
               }),
-            }),
+            })] : []),
             that.vectorLayer2d,
           ],
           target: "indoorMap2d",
@@ -1165,11 +1179,14 @@ export default {
             projection: projection,
             center: getCenter(extent),
             zoom: zoom,
-            maxZoom: 6,
-            minZoom: minZoom,
+            maxZoom: isGlb ? 24 : 6,
+            minZoom: isGlb ? 0 : minZoom,
           }),
-        });
+        }));
         
+        if (isGlb) {
+          that.map2d.getView().fit(extent, { size: that.map2d.getSize(), padding: [30, 30, 30, 30] });
+        }
         // 初始化2D地图右键菜单
         that.init2dContextMenu();
         
@@ -1376,7 +1393,7 @@ export default {
         console.log("maptype:", this.currentGroundInfo.maptype);
         this.$nextTick(() => {
           setTimeout(() => {
-            if (this.currentGroundInfo.maptype == 1) {
+            if ([1, 3].includes(Number(this.currentGroundInfo.maptype))) {
               // 2D地图
               console.log("开始加载2D地图");
               this.load2DMap(this.currentGroundInfo);
@@ -1587,7 +1604,7 @@ export default {
           );
           if (
             that.currentGroundInfo &&
-            that.currentGroundInfo.maptype == 1 &&
+            [1, 3].includes(Number(that.currentGroundInfo.maptype)) &&
             that.map2d
           ) {
             that.renderArrangedDevices2d(deviceList);
@@ -1862,7 +1879,7 @@ export default {
                 }, 500);
               });
             }
-          } else if (that.currentGroundInfo && that.currentGroundInfo.maptype == 1 && that.map2d) {
+          } else if (that.currentGroundInfo && [1, 3].includes(Number(that.currentGroundInfo.maptype)) && that.map2d) {
             // 渲染2D地图的电子围栏
             that.renderAllFences2d();
             // 如果有待编辑的围栏ID，自动进入编辑模式
@@ -2208,7 +2225,7 @@ export default {
     },
     // 切换创建2D电子围栏状态
     toggleCreateFence2d() {
-      if (!this.map2d || !this.currentGroundInfo || this.currentGroundInfo.maptype !== 1) {
+      if (!this.map2d || !this.currentGroundInfo || ![1, 3].includes(Number(this.currentGroundInfo.maptype))) {
         return;
       }
 
@@ -2476,7 +2493,7 @@ export default {
       this.fencePoints = [];
       if (this.currentGroundInfo && this.currentGroundInfo.maptype == 2) {
         this.renderAllFences();
-      } else if (this.currentGroundInfo && this.currentGroundInfo.maptype == 1) {
+      } else if (this.currentGroundInfo && [1, 3].includes(Number(this.currentGroundInfo.maptype))) {
         this.renderAllFences2d();
       }
     },
@@ -3557,7 +3574,7 @@ export default {
           cancelButtonClass: "device-message-cancel",
           roundButton: false,
           confirmButtonText: that.$t("login.confirm") || "确认",
-          cancelButtonText: that.$t("login.cancel") || "取消",
+          cancelButtonText: that.$t("login.cancel") || this.$t('glbUi.cancel'),
           type: "warning",
         }
       )
@@ -3816,6 +3833,8 @@ export default {
               projectid: that.$store.state.intoProjectid,
               length: res.data.length,
               width: res.data.width,
+              reallength: res.data.reallength,
+              realwidth: res.data.realwidth,
             };
             that.iconSrc =
               that.$store.state.intoProjectType == 1
@@ -4153,6 +4172,7 @@ export default {
   margin: 0 !important;
   padding: 0 !important;
 }
+.map-container-2d.is-glb-map { z-index: 1; }
 .map-container-2d {
   width: 100% !important;
   height: 100% !important;
