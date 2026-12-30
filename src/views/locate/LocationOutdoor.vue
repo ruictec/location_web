@@ -406,6 +406,7 @@ import Feature from "ol/Feature";
 //地图控件
 import ScaleLine from "ol/control/ScaleLine"; //比例尺控件
 import { fromLonLat } from "ol/proj";
+import { boundingExtent, getCenter } from "ol/extent";
 
 import host from "../../host";
 import MapLayerSwitcher from "../../components/map/MapLayerSwitcher";
@@ -462,8 +463,6 @@ export default {
       oldEditBUilding: "",
       menu_overlay: "",
       zoom: this.$store.state.mapZoom,
-      longi: this.$store.state.longis,
-      lati: this.$store.state.latis,
       perDeveui: "",
       tboxDeveui: "",
       // wsuri:
@@ -918,6 +917,7 @@ export default {
               for (let i = 0; i < that.mapInfo.length; i++) {
                 that.addIconMarkers(that.map, that.mapInfo[i]);
               }
+              that.fitToDeviceMarkers(that.map, that.mapInfo);
             }
           }, 0);
         }
@@ -1051,6 +1051,46 @@ export default {
 
       this.vectorSource.changed();
     },
+    // 让视野覆盖所有有效的设备最后位置；无有效位置时保持当前视野
+    fitToDeviceMarkers(map, list) {
+      if (!map || !Array.isArray(list)) return;
+      const coords = [];
+      list.forEach((item) => {
+        if (!item || item.x == null || item.y == null) return;
+        if (item.x === "" || item.y === "") return;
+        const lng = Number(item.x);
+        const lat = Number(item.y);
+        if (
+          !Number.isFinite(lng) ||
+          !Number.isFinite(lat) ||
+          (lng === 0 && lat === 0) ||
+          Math.abs(lng) > 180 ||
+          Math.abs(lat) > 90
+        ) {
+          return;
+        }
+        coords.push(fromLonLat([lng, lat]));
+      });
+      if (!coords.length) return;
+
+      const view = map.getView();
+      const extent = boundingExtent(coords);
+      const maxZoom = 16;
+      map.updateSize();
+      const size = map.getSize();
+      if (!size || !size[0] || !size[1]) {
+        view.setCenter(getCenter(extent));
+        view.setZoom(maxZoom);
+        return;
+      }
+      // 预留图标和名称的空间，容器过小时按比例缩小边距
+      const padding = Math.min(80, Math.min(size[0], size[1]) / 4);
+      view.fit(extent, {
+        size,
+        padding: [padding, padding, padding, padding],
+        maxZoom,
+      });
+    },
     //初始化地图
     initMap() {
       var that = this;
@@ -1064,17 +1104,11 @@ export default {
         }),
       ];
 
-      if (that.mapInfo.length > 0) {
-        that.view = new View({
-          center: fromLonLat([that.longi, that.lati]),
-          zoom: 15,
-        });
-      } else {
-        that.view = new View({
-          center: fromLonLat(that.mapCenter),
-          zoom: 15,
-        });
-      }
+      // 默认使用项目坐标（或兜底坐标），有有效设备位置时再适配到设备范围
+      that.view = new View({
+        center: fromLonLat(that.mapCenter),
+        zoom: 15,
+      });
       setTimeout(() => {
         that.map = new Map({
           target: "map",
@@ -1087,6 +1121,7 @@ export default {
           for (let i = 0; i < that.mapInfo.length; i++) {
             that.addIconMarkers(that.map, that.mapInfo[i]);
           }
+          that.fitToDeviceMarkers(that.map, that.mapInfo);
         }
         that.loadBuildings();
         that.loadGatewayMarkers();
