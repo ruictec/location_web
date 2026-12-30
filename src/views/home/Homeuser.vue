@@ -362,7 +362,8 @@
               </div>
             </el-card>
           </div>
-          <div class="home-bottom-item" v-show="attenFlag">
+          <!-- 考勤统计卡片：attenFlag=1 -->
+          <div class="home-bottom-item" v-show="attenFlag == 1">
             <el-card class="box-card2 home-stat-card" style="width: 100%; height: 100%">
               <template #header>
                 <div class="home-card-title">
@@ -379,23 +380,23 @@
                   <span class="atten-today">{{ $t("homepage.Today") }}</span>
                   <span class="atten-chip atten-chip--yes">
                     <i></i>{{ $t("homepage.Attendanceattendance") }}
-                    <b>{{ attendance ? memberNum.member_attendance_num || 0 : 0 }}</b>
+                    <b>{{ memberNum.member_attendance_num || 0 }}</b>
                   </span>
                   <span class="atten-chip atten-chip--no">
                     <i></i>{{ $t("homepage.Unattendedattendance") }}
                     <b>{{
-                      attendance
-                        ? memberNum.member_sum_num - memberNum.member_attendance_num || 0
-                        : 0
+                      (memberNum.member_sum_num || 0) -
+                      (memberNum.member_attendance_num || 0)
                     }}</b>
                   </span>
                 </div>
-                <div id="main6" style="height: 100%; width: 100%"></div>
+                <div id="main6" class="home-chart home-chart-fill"></div>
               </div>
             </el-card>
           </div>
 
-          <div class="home-bottom-item" v-show="!attenFlag">
+          <!-- 信标状态卡片：attenFlag=0 -->
+          <div class="home-bottom-item" v-show="attenFlag == 0">
             <el-card class="box-card2 home-stat-card" style="width: 100%; height: 100%">
               <template #header>
                 <div class="home-card-title">
@@ -406,6 +407,46 @@
               </template>
               <div class="member">
                 <div id="main7" class="home-chart home-chart-fill"></div>
+              </div>
+            </el-card>
+          </div>
+
+          <!-- 告警人员统计卡片：attenFlag=2，按告警类型展示人员排行 -->
+          <div class="home-bottom-item" v-show="attenFlag == 2">
+            <el-card class="box-card2 home-stat-card" style="width: 100%; height: 100%">
+              <template #header>
+                <div class="home-card-title">
+                  <span class="home-warn-title">{{
+                    $t("homepage.alarmPersonStat")
+                  }}</span>
+                  <el-select
+                    v-model="homeWarnTypeIndex"
+                    class="home-warn-select"
+                    size="small"
+                    placeholder="—"
+                    @change="loadHomePersonStat"
+                  >
+                    <el-option
+                      v-for="item in homeWarnTypeOptions"
+                      :key="item.index"
+                      :label="item.typestr"
+                      :value="item.index"
+                    ></el-option>
+                  </el-select>
+                  <el-date-picker
+                    v-model="homePersonStatDate"
+                    class="home-warn-date"
+                    type="date"
+                    size="small"
+                    value-format="YYYY-MM-DD"
+                    :clearable="false"
+                    :disabled-date="disabledHomePersonStatDate"
+                    @change="loadHomePersonStat(homeWarnTypeIndex)"
+                  ></el-date-picker>
+                </div>
+              </template>
+              <div class="member home-warn-body">
+                <div id="homepersonstatchart" class="home-warn-chart"></div>
               </div>
             </el-card>
           </div>
@@ -713,6 +754,7 @@ import {
   getWarningNum,
   getFristPageUserMapUtil,
   getWarnWeekNumList,
+  getWarningStatRank,
   getDevGpsOne,
   getFenceManageAndPointList,
 } from "../../axios/api";
@@ -811,6 +853,11 @@ export default {
       warningWeek: false,
       myChartWarning: "",
       warnWeekStat: { name: "", open: 0, closed: 0 },
+      // 首页告警人员统计卡片：当前选中的告警类型（warnNumList 下标），null 表示未选
+      homeWarnTypeIndex: null,
+      // 卡片选中的统计日期，空值由 loadHomePersonStat 兜底为今天
+      homePersonStatDate: "",
+      myChartHomePersonStat: null,
       contrForPrionum: this.$store.state.userInfo.prionum,
       tenantid_A: this.$store.state.userInfo.tenantid,
       tenantkey_A: this.$store.state.userInfo.tenantkey,
@@ -1155,6 +1202,9 @@ export default {
         console.warn(e);
       }
       const paintBeacon = () => {
+        // 只有信标卡片显示时才画（attenFlag 0=信标，1=考勤，2=告警人员统计）；
+        // 卡片隐藏时 #main7 尺寸为 0，画了也看不见，还会白建 canvas 实例
+        if (Number(this.attenFlag) !== 0) return;
         try {
           this.beaconData = beaconBatTimeNum || {
             beacon_low_3day: 0,
@@ -1170,10 +1220,13 @@ export default {
           console.warn(e);
         }
       };
-      // 立即画一次，再等布局稳定后重画，避免从大屏返回时容器尚未撑开
+      // 立即画一次，再等布局稳定后重画，避免从大屏返回时容器尚未撑开；
+      // 非信标卡片时连重试和定时器都不必挂
       paintBeacon();
-      this.whenChartDomReady("main7", paintBeacon);
-      setTimeout(paintBeacon, 300);
+      if (Number(this.attenFlag) === 0) {
+        this.whenChartDomReady("main7", paintBeacon);
+        setTimeout(paintBeacon, 300);
+      }
     },
     renderPolarCharts() {
       const paint = () => {
@@ -1459,23 +1512,19 @@ export default {
           break;
       }
       for (let i = 0; i < that.rankingData.length; i++) {
+        // 名次徽章改用本地资源（/static/rank/*），不再依赖云端 VUE_APP_ASSET_BASE
         switch (i) {
           case 0:
-            // 说明：示例图片地址改为从环境变量读取基础地址
-            that.rankingData[i].picurl =
-              process.env.VUE_APP_ASSET_BASE + "/image/rank/1.png";
+            that.rankingData[i].picurl = "/static/rank/1.png";
             break;
           case 1:
-            that.rankingData[i].picurl =
-              process.env.VUE_APP_ASSET_BASE + "/image/rank/2.png";
+            that.rankingData[i].picurl = "/static/rank/2.png";
             break;
           case 2:
-            that.rankingData[i].picurl =
-              process.env.VUE_APP_ASSET_BASE + "/image/rank/3.png";
+            that.rankingData[i].picurl = "/static/rank/3.png";
             break;
           default:
-            that.rankingData[i].picurl =
-              process.env.VUE_APP_ASSET_BASE + "/image/rank/badge.svg";
+            that.rankingData[i].picurl = "/static/rank/badge.svg";
             break;
         }
       }
@@ -1542,6 +1591,12 @@ export default {
         case i18n.global.t("warning.Firealarm"):
           data.type = 8;
           break;
+        case i18n.global.t("warning.CloseContact"):
+          data.type = 9;
+          break;
+        case i18n.global.t("warning.DoorOpenalarm"):
+          data.type = 10;
+          break;
         case i18n.global.t("warning.LowBatteryAlarm"):
           data.type = 11;
           break;
@@ -1597,24 +1652,12 @@ export default {
         }
       );
     },
-    // 绘制一周内每天的告警信息柱状图
-    echartsWarningWeek(warningName, warningDate, warningData1, warningData2) {
-      const chartDom = document.getElementById("warningweekdatas");
-      if (!chartDom) return;
-      this.disposeChart("myChartWarning");
-      const exist = echarts.getInstanceByDom(chartDom);
-      if (exist) exist.dispose();
-      this.myChartWarning = markRaw(echarts.init(chartDom));
-
+    // 构建近七天告警统计柱状图（告警统计弹框使用）
+    buildWarningWeekOption(warningDate, warningData1, warningData2) {
       const num = (v) => Number(v) || 0;
       const dates = [...warningDate].reverse();
       const closed = [...warningData2].reverse().map(num);
       const open = [...warningData1].reverse().map(num);
-      this.warnWeekStat = {
-        name: warningName,
-        open: open.reduce((a, b) => a + b, 0),
-        closed: closed.reduce((a, b) => a + b, 0),
-      };
 
       const barSeries = (name, data, tone) => ({
         name,
@@ -1683,7 +1726,239 @@ export default {
         ],
       };
 
-      this.myChartWarning.setOption(option, true);
+      return {
+        option: option,
+        openSum: open.reduce((a, b) => a + b, 0),
+        closedSum: closed.reduce((a, b) => a + b, 0),
+      };
+    },
+    // 绘制一周内每天的告警信息柱状图（弹框）
+    echartsWarningWeek(warningName, warningDate, warningData1, warningData2) {
+      const chartDom = document.getElementById("warningweekdatas");
+      if (!chartDom) return;
+      this.disposeChart("myChartWarning");
+      const exist = echarts.getInstanceByDom(chartDom);
+      if (exist) exist.dispose();
+      this.myChartWarning = markRaw(echarts.init(chartDom));
+
+      const built = this.buildWarningWeekOption(
+        warningDate,
+        warningData1,
+        warningData2
+      );
+      this.warnWeekStat = {
+        name: warningName,
+        open: built.openSum,
+        closed: built.closedSum,
+      };
+      this.myChartWarning.setOption(built.option, true);
+    },
+    // 首页告警人员统计卡片：按所选告警类型加载当天的人员排行
+    loadHomePersonStat(index) {
+      if (!this.homeShowAlarmStatCard) return;
+      // 未选日期时默认今天
+      if (!this.homePersonStatDate) {
+        this.homePersonStatDate = this.todayString();
+      }
+      const list = this.warnNumList || [];
+      // 未指定类型时默认选中告警数量最多的那一类
+      let targetIndex = index;
+      if (targetIndex == null || !list[targetIndex]) {
+        targetIndex = this.pickDefaultWarnTypeIndex();
+      }
+      if (targetIndex == null || targetIndex < 0 || !list[targetIndex]) {
+        this.homeWarnTypeIndex = null;
+        this.renderHomePersonStatChart([], "");
+        return;
+      }
+      this.homeWarnTypeIndex = targetIndex;
+      const sort = this.warnSortCode(list[targetIndex].typestr);
+      if (!sort) {
+        this.renderHomePersonStatChart([], "");
+        return;
+      }
+      const query = {
+        projectid: this.$store.state.projectid,
+        warndate: this.homePersonStatDate,
+        sort: sort,
+      };
+      // 快速切换类型时只渲染最后一次请求的结果
+      const requestId = (this._homePersonStatReqId =
+        (this._homePersonStatReqId || 0) + 1);
+      getWarningStatRank(
+        query,
+        this.tenantkey_A,
+        this.tenantid_A,
+        this.userName
+      )
+        .then((res) => {
+          if (requestId !== this._homePersonStatReqId) return;
+          if (res.code != 1001) {
+            this.renderHomePersonStatChart([], sort);
+            return;
+          }
+          this.renderHomePersonStatChart(res.data, sort);
+        })
+        .catch(() => {
+          this.renderHomePersonStatChart([], sort);
+        });
+    },
+    // 告警数量最多且大于 0 的类型下标，作为卡片默认选中项
+    pickDefaultWarnTypeIndex() {
+      const list = this.warnNumList || [];
+      let bestIndex = -1;
+      let bestCount = 0;
+      list.forEach((item, i) => {
+        const count =
+          Number(item.warn_status1_num) + Number(item.warn_status2_num);
+        if (count > bestCount) {
+          bestCount = count;
+          bestIndex = i;
+        }
+      });
+      return bestIndex;
+    },
+    // 当天日期 YYYY-MM-DD，人员统计接口的 warndate 参数
+    todayString() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    },
+    // 卡片日期可选范围：最近 6 个月内，且不能选未来日期
+    disabledHomePersonStatDate(date) {
+      const end = new Date();
+      end.setHours(23, 59, 59, 999);
+      const start = new Date();
+      start.setMonth(start.getMonth() - 6);
+      start.setHours(0, 0, 0, 0);
+      return date.getTime() < start.getTime() || date.getTime() > end.getTime();
+    },
+    // 告警类型名称 -> 接口 type 值
+    warnTypeCode(typestr) {
+      const t = i18n.global.t;
+      const map = [
+        [t("homepage.SOSalert"), 1],
+        [t("homepage.gatherwarn"), 2],
+        [t("homepage.crosswarn"), 3],
+        [t("homepage.strandedwarn"), 4],
+        [t("homepage.Unusuallystill"), 5],
+        [t("warning.Tilt"), 6],
+        [t("warning.Dumpalarm"), 7],
+        [t("warning.Firealarm"), 8],
+        [t("warning.CloseContact"), 9],
+        [t("warning.DoorOpenalarm"), 10],
+        [t("warning.LowBatteryAlarm"), 11],
+        [t("warning.HeartbeatAbnormal"), 12],
+        [t("warning.TemperatureAbnormal"), 13],
+      ];
+      const hit = map.find((item) => item[0] === typestr);
+      return hit ? hit[1] : "";
+    },
+    // 告警类型名称 -> 人员统计接口 sort 值
+    warnSortCode(typestr) {
+      const code = this.warnTypeCode(typestr);
+      const map = {
+        1: "sos",
+        2: "gather",
+        3: "crossline",
+        4: "stay",
+        5: "still",
+        6: "tilt",
+        7: "dump",
+        8: "fire",
+        9: "contact",
+        10: "door",
+        11: "lowbat",
+        12: "heartrate",
+        13: "temperature",
+      };
+      return map[code] || "";
+    },
+    // 首页告警人员统计柱状图：x 轴人员、y 轴所选告警类型的次数，降序
+    renderHomePersonStatChart(list, sort) {
+      const chartDom = document.getElementById("homepersonstatchart");
+      if (!chartDom || !chartDom.clientWidth) return;
+      this.disposeChart("myChartHomePersonStat");
+      const exist = echarts.getInstanceByDom(chartDom);
+      if (exist) exist.dispose();
+      this.myChartHomePersonStat = markRaw(echarts.init(chartDom));
+
+      // 接口每行是一个人员的 13 种告警次数，取 sort 指定的字段；0 次的不参与排行
+      const rows = (Array.isArray(list) ? list : [])
+        .map((item) => ({
+          name: item.username || "-",
+          count: Number(item[sort]) || 0,
+        }))
+        .filter((item) => item.count > 0)
+        .sort((a, b) => b.count - a.count);
+
+      const names = rows.map((item) => item.name);
+      const counts = rows.map((item) => item.count);
+
+      const option = {
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          backgroundColor: "rgba(255,255,255,0.96)",
+          borderColor: "#e2e8f0",
+          textStyle: { color: "#334155", fontSize: 12 },
+          extraCssText:
+            "box-shadow: 0 6px 20px rgba(15,23,42,0.12); border-radius: 8px;",
+        },
+        grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
+        xAxis: {
+          type: "category",
+          data: names,
+          axisTick: { show: false },
+          axisLine: { lineStyle: { color: "#e2e8f0" } },
+          axisLabel: {
+            color: "#64748b",
+            fontSize: 12,
+            interval: 0,
+            // 人数较多时斜着显示，避免名字重叠
+            rotate: names.length > 8 ? 30 : 0,
+          },
+        },
+        yAxis: {
+          type: "value",
+          minInterval: 1,
+          axisLabel: { color: "#94a3b8", fontSize: 11 },
+          splitLine: { lineStyle: { color: "#eef2f7", type: "dashed" } },
+        },
+        series: [
+          {
+            type: "bar",
+            barMaxWidth: 32,
+            itemStyle: {
+              borderRadius: [6, 6, 2, 2],
+              color: chartGradient(CHART_TONES.blue, 0, 0, 0, 1),
+            },
+            label: {
+              show: true,
+              position: "top",
+              fontSize: 11,
+              fontWeight: 700,
+              color: CHART_TONES.blue.c1,
+            },
+            data: counts,
+          },
+        ],
+      };
+      // 无数据时给个空态提示，避免只有空坐标轴
+      if (!names.length) {
+        option.graphic = {
+          type: "text",
+          left: "center",
+          top: "middle",
+          silent: true,
+          style: {
+            text: i18n.global.t("buildingmanagement.nodata"),
+            fontSize: 14,
+            fill: "#94a3b8",
+          },
+        };
+      }
+      this.myChartHomePersonStat.setOption(option, true);
     },
     closeWarningWeek() {
       this.disposeChart("myChartWarning");
@@ -1824,45 +2099,88 @@ export default {
       }
     },
 
+    // 应用项目功能配置：只更新配置状态，不触碰地图与定时器
+    applyProjectConfig(config) {
+      if (!config) return;
+      this.attenFlag = config.attenFlag;
+      this.alarmConfig = config.alarmConfig;
+      this.tboxConfig = config.tboxConfig;
+      this.employee = config.employee;
+      this.asset = config.asset;
+      this.tbox = config.tbox;
+      this.attendance = config.attendance;
+      this.task = config.task;
+      this.inDoor = config.inDoor;
+      this.outDoor = config.outDoor;
+      this.camera = config.camera;
+      this.$store.commit("changefunctionParts", {
+        // 首页统计卡片三选一：0=信标状态，1=考勤统计，2=告警人员统计
+        attenFlag: config.attenFlag,
+        alarmConfig: config.alarmConfig,
+        tboxConfig: config.tboxConfig,
+        employee: config.employee,
+        asset: config.asset,
+        tbox: config.tbox,
+        attendance: config.attendance,
+        task: config.task,
+        locateManage: config.locateManage,
+        inDoor: config.inDoor,
+        outDoor: config.outDoor,
+        aoagw: config.aoagw,
+        smoke: config.smoke,
+        alertor: config.alertor,
+        blesensor: config.blesensor,
+        camera: config.camera,
+        devgw: config.devgw,
+        scanbeacon: config.scanbeacon,
+        audio: config.audio,
+      });
+    },
+    // 刷新当前项目的功能配置：不改变已选项目、不弹项目选择框
+    refreshCurrentProjectConfig() {
+      const projectid = this.$store.state.projectid;
+      if (!projectid) return;
+      const tenantkey =
+        this.tenantkey_A ||
+        (this.$store.state.userInfo && this.$store.state.userInfo.tenantkey);
+      const tenantid =
+        this.tenantid_A ||
+        (this.$store.state.userInfo && this.$store.state.userInfo.tenantid);
+      const username =
+        this.userName ||
+        (this.$store.state.userInfo && this.$store.state.userInfo.username);
+      getProjectFirstList(
+        { tenantid: this.$store.state.userInfo.tenantid },
+        tenantkey,
+        tenantid,
+        username
+      ).then((res) => {
+        if (res.code != 1001 || !Array.isArray(res.data)) return;
+        const found = res.data.find((item) => item.projectid == projectid);
+        if (!found || !found.projectConfig) return;
+        this.applyProjectConfig(found.projectConfig);
+        this.$nextTick(() => {
+          // 配置切到「告警人员统计」时补一次卡片数据（内部有 attenFlag 守卫）
+          this.loadHomePersonStat();
+          // 配置切到「考勤统计」时补绘图表：卡片刚由隐藏变显示，容器尺寸可能还是 0
+          if (Number(this.attenFlag) === 1 && this.attendanceNum.length) {
+            try {
+              this.myEcharts2();
+            } catch (e) {
+              console.warn(e);
+            }
+            this.scheduleHomeChartsResize();
+          }
+        });
+      });
+    },
     choseProject(row) {
       var that = this;
       this.pro = false;
       this.$nextTick(() => {
         setTimeout(() => that.cleanupProjectSelectOverlay(), 50);
       });
-      that.attenFlag = row.projectConfig.attenFlag;
-      that.alarmConfig = row.projectConfig.alarmConfig;
-      that.tboxConfig = row.projectConfig.tboxConfig;
-      that.employee = row.projectConfig.employee;
-      that.asset = row.projectConfig.asset;
-      that.tbox = row.projectConfig.tbox;
-      that.attendance = row.projectConfig.attendance;
-      that.task = row.projectConfig.task;
-      that.inDoor = row.projectConfig.inDoor;
-      that.outDoor = row.projectConfig.outDoor;
-      that.camera = row.projectConfig.camera;
-      let data1 = {
-        attenFlag: row.projectConfig.attenFlag,
-        alarmConfig: row.projectConfig.alarmConfig,
-        tboxConfig: row.projectConfig.tboxConfig,
-        employee: row.projectConfig.employee,
-        asset: row.projectConfig.asset,
-        tbox: row.projectConfig.tbox,
-        attendance: row.projectConfig.attendance,
-        task: row.projectConfig.task,
-        locateManage: row.projectConfig.locateManage,
-        inDoor: row.projectConfig.inDoor,
-        outDoor: row.projectConfig.outDoor,
-        aoagw: row.projectConfig.aoagw,
-        smoke: row.projectConfig.smoke,
-        alertor: row.projectConfig.alertor,
-        blesensor: row.projectConfig.blesensor,
-        camera: row.projectConfig.camera,
-        devgw: row.projectConfig.devgw,
-        scanbeacon: row.projectConfig.scanbeacon,
-        audio: row.projectConfig.audio,
-      };
-      that.$store.commit("changefunctionParts", data1);
+      this.applyProjectConfig(row.projectConfig);
 
       that.getFristPages(row.projectid);
       this.timer = setInterval(() => {
@@ -2648,31 +2966,51 @@ export default {
     },
     //用户视角
     myEcharts2() {
-      if (this.myChartBeacon) {
-        this.myChartBeacon.dispose();
-        this.myChartBeacon = null;
+      // 只清理自己的实例，不动信标图（两张图属于不同卡片）
+      // 可能被多个接口回调重复触发，先销毁旧实例避免重复初始化告警
+      if (this.myChart2) {
+        this.myChart2.dispose();
+        this.myChart2 = null;
       }
       var that = this;
       //初始化echarts实例
       var chartDom = document.getElementById("main6");
-      this.myChart2 = echarts.init(chartDom, "macarons");
-      if (!this.myChart2) return;
-      this.myChart2 = markRaw(this.myChart2);
+      if (!chartDom) return;
+      // 清理 DOM 上可能残留的实例：否则会叠出多个 canvas，
+      // 上层那块透明 canvas 会把鼠标事件吃掉，tooltip 永远不触发
+      const stale =
+        echarts.getInstanceByDom && echarts.getInstanceByDom(chartDom);
+      if (stale) {
+        try {
+          stale.dispose();
+        } catch (e) {}
+      }
+      // 必须一步 markRaw：先赋值给响应式字段会被 Vue 代理，
+      // 之后再 markRaw 已无效，实例变 Proxy 后 zrender 的 tooltip 事件不触发
+      this.myChart2 = markRaw(echarts.init(chartDom));
       if (!this.myChart2) return;
       var option;
       var category = [];
       var barData1 = [];
       var barData2 = [];
-      if (this.attendance) {
-        for (var i = 0; i < this.attendanceNum.length; i++) {
-          barData1.push(-this.attendanceNum[i].member_absenteeism_num);
-          barData2.push(this.attendanceNum[i].member_attendance_num);
-          category.push(this.attendanceNum[i].retime);
-        }
+      // 卡片显示由 attenFlag 控制，这里只按接口返回的数据绘制
+      for (var i = 0; i < this.attendanceNum.length; i++) {
+        barData1.push(-this.attendanceNum[i].member_absenteeism_num);
+        barData2.push(this.attendanceNum[i].member_attendance_num);
+        category.push(this.attendanceNum[i].retime);
       }
       option = {
         tooltip: {
           trigger: "axis",
+          // 挂到 body 上，避免被卡片的 overflow 裁掉
+          appendToBody: true,
+          backgroundColor: "rgba(255,255,255,0.96)",
+          borderColor: "#e2e8f0",
+          padding: [8, 10],
+          textStyle: { color: "#334155", fontSize: 12 },
+          // 全局 * { margin: 0 auto } 会把 absolute 浮层推到中间，用内联样式压回去
+          extraCssText:
+            "margin:0 !important;padding:8px 12px;min-width:156px;box-shadow:0 6px 20px rgba(15,23,42,0.12);border-radius:8px;",
           axisPointer: {
             type: "shadow",
             label: {
@@ -2680,16 +3018,18 @@ export default {
               backgroundColor: "#333",
             },
           },
-          // 显示时，都显示正数
           formatter: (params) => {
-            if (!params.length) return "";
-            let s = params[0].axisValueLabel + "<br/>";
-            for (const iterator of params) {
-              // 如果是负数则反转
-              let d = iterator.data < 0 ? -iterator.data : iterator.data;
-              s += iterator.marker + iterator.seriesName + "：" + d;
-            }
-            return s;
+            if (!params || !params.length) return "";
+            let html = `<div style="margin-bottom:4px;color:#94a3b8;font-size:12px;">${params[0].axisValueLabel}</div>`;
+            params.forEach((item) => {
+              // 缺勤是按负数绘制的，展示时还原成正数
+              const value = Math.abs(Number(item.data) || 0);
+              const color =
+                item.seriesIndex === 0 ? CHART_TONES.blue.c1 : "#94a3b8";
+              // 数值列固定宽度 + 右对齐，避免不同位数时错位
+              html += `<div style="display:flex;align-items:center;font-size:12px;line-height:20px;"><span style="flex:0 0 auto;margin-right:6px;line-height:1;">${item.marker}</span><span style="flex:1 1 auto;">${item.seriesName}</span><b style="flex:0 0 40px;text-align:right;color:${color};font-weight:600;">${value}</b></div>`;
+            });
+            return html;
           },
         },
         legend: {
@@ -2757,10 +3097,8 @@ export default {
     },
 
     myEchartsBeacon() {
-      if (this.myChart2) {
-        this.myChart2.dispose();
-        this.myChart2 = null;
-      }
+      // 不再销毁考勤图实例：两者是不同卡片的图表，
+      // 首页数据回调里会先画考勤图再画信标图，互相 dispose 会导致考勤图闪现后消失
       var that = this;
       this.myChartBeacon = this.ensureChart("main7", "myChartBeacon");
       if (!this.myChartBeacon) return;
@@ -2981,6 +3319,17 @@ export default {
             });
           }
           that.attendanceNum = res.data.attendanceNum ? res.data.attendanceNum : [];
+          // 考勤图表的数据就在本次响应里，直接重绘；
+          // 之前只在 DevUtil 的回调里画，两个接口返回顺序不定会导致图表一直空白
+          that.$nextTick(() => {
+            if (!that.attendanceNum.length) return;
+            try {
+              that.myEcharts2();
+            } catch (e) {
+              console.warn(e);
+            }
+            that.scheduleHomeChartsResize();
+          });
           that.max_num_build = res.data.max_num_build;
           if (that.max_num_build.length > 0) {
             that.max_num_buildName = that.max_num_build[0].building;
@@ -3067,6 +3416,20 @@ export default {
               warn_status2_num: 0,
             },
             {
+              // 接触告警，warning_tbl.type=9
+              type: 1,
+              typestr: i18n.global.t("warning.CloseContact"),
+              warn_status1_num: 0,
+              warn_status2_num: 0,
+            },
+            {
+              // 开门告警，warning_tbl.type=10
+              type: 1,
+              typestr: i18n.global.t("warning.DoorOpenalarm"),
+              warn_status1_num: 0,
+              warn_status2_num: 0,
+            },
+            {
               type: 1,
               typestr: i18n.global.t("warning.LowBatteryAlarm"),
               warn_status1_num: 0,
@@ -3096,6 +3459,11 @@ export default {
               });
             });
           }
+          // 首页告警人员统计卡片：默认按告警数量最多的类型加载人员排行；
+          // attenFlag != 2 时 loadHomePersonStat 内部直接返回，不会发请求
+          that.$nextTick(() => {
+            that.loadHomePersonStat();
+          });
 
           if (that.contrForPrionum == 5) {
             that.memberNum = res.data;
@@ -3271,6 +3639,8 @@ export default {
         this.$store.state.userInfo.prionum == 5 &&
         this.$store.state.projectid
       ) {
+        // 刷新页面时重新拉一次当前项目配置，避免卡片按过期配置显示
+        this.refreshCurrentProjectConfig();
         this.getFristPages(this.$store.state.projectid);
         this.getBuildingByProjectids(this.$store.state.projectid);
         this.timer = setInterval(() => {
@@ -3307,6 +3677,18 @@ export default {
     }
   },
   computed: {
+    // 有告警数据的类型列表，供首页卡片下拉切换
+    homeWarnTypeOptions() {
+      // 告警人员统计下拉展示全部告警类型（无数据的类型选中后图表显示暂无数据）
+      return (this.warnNumList || []).map((item, index) => ({
+        index: index,
+        typestr: item.typestr,
+      }));
+    },
+    // 首页统计卡片三选一：attenFlag 0=信标状态，1=考勤统计，2=告警人员统计
+    homeShowAlarmStatCard() {
+      return Number(this.attenFlag) === 2;
+    },
     isFullscreen() {
       return this.$store.state.isFullscreen;
     },
@@ -3388,10 +3770,13 @@ export default {
     },
     "$i18n.locale"() {
       this.myEcharts1();
-      if (this.attenFlag) {
+      if (Number(this.attenFlag) === 1) {
         this.myEcharts2();
-      } else {
+      } else if (Number(this.attenFlag) === 0) {
         this.myEchartsBeacon();
+      } else {
+        // attenFlag=2：重绘告警人员统计卡片
+        this.loadHomePersonStat(this.homeWarnTypeIndex);
       }
       this.myEcharts3();
       this.myEcharts4();
@@ -3427,6 +3812,9 @@ export default {
     }
     if (this.myChartBeacon) {
       this.myChartBeacon.dispose();
+    }
+    if (this.myChartHomePersonStat) {
+      this.myChartHomePersonStat.dispose();
     }
     cancelAnimationFrame(this.clearAnim); // 清除requestAnimationFrame
     this.scene = null; // 场景
@@ -4676,6 +5064,62 @@ h4.mb-0 {
   color: var(--ww-color);
   font-family: "DIN Alternate", Arial, sans-serif;
 }
+/* 告警类型下拉：压缩到卡片头部里 */
+/* 告警人员统计卡片头部：标题过长省略，下拉与日期压缩成小尺寸同一行 */
+.home-warn-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-warn-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 104px;
+  margin: 0 0 0 8px !important;
+}
+.home-warn-date {
+  flex: 0 0 auto;
+  width: 112px;
+  margin: 0 0 0 8px !important;
+}
+.home-warn-date :deep(.el-input__wrapper) {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  box-shadow: none;
+  background: #f1f5f9;
+}
+.home-warn-date :deep(.el-input__inner) {
+  font-size: 12px;
+  color: #475569;
+}
+.home-warn-select :deep(.el-select__wrapper) {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  box-shadow: none;
+  background: #f1f5f9;
+}
+.home-warn-select :deep(.el-select__placeholder),
+.home-warn-select :deep(.el-select__selected-item) {
+  font-size: 12px;
+  color: #475569;
+}
+.home-warn-body {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.home-warn-chart {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 120px;
+}
 .el-carousel {
   height: 100%;
   overflow-y: hidden;
@@ -4902,6 +5346,12 @@ h4.mb-0 {
 .warn-num--zero {
   color: #b6bfcc;
 }
+/* 告警总数列：中性色，与未解除 / 已解除区分 */
+.warn-num--total {
+  color: #475569;
+  background: rgba(100, 116, 139, 0.1);
+  box-shadow: 0 0 0 1px rgba(100, 116, 139, 0.18) inset;
+}
 .sostable :deep(.cell-point) {
   cursor: pointer;
 }
@@ -4999,4 +5449,5 @@ h4.mb-0 {
 .el-dialog.warn-week-dialog .el-dialog__body {
   padding: 18px 20px 20px;
 }
+
 </style>

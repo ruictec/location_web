@@ -8,7 +8,9 @@ A location tracking and map management platform built with **Vue.js 3.x**.
 
 | Branch | Description |
 |--------|-------------|
-| `main` | **Default branch**: Vue 3.x + Vite + Element Plus + Tianditu maps (this document's branch) |
+| `main` | **Default branch**: stable Vue 3.x + Vite + Element Plus + Tianditu maps |
+| `Tianditu-vue3` | Vue 3.x development branch, merged into `main` after verification |
+| `test` | Feature testing branch based on `Tianditu-vue3` |
 | `Tianditu` | Vue 2.x + Webpack legacy archive |
 
 > GitHub renders the README from the default branch `main`, which is the current Vue 3.x version.
@@ -57,7 +59,7 @@ A location tracking and map management platform built with **Vue.js 3.x**.
 
 ### Prerequisites
 
-The `engines` field in `package.json` is the only version declaration in this project:
+Minimum versions are defined by the `engines` field in `package.json`:
 
 ```json
 "engines": {
@@ -75,7 +77,7 @@ The `engines` field in `package.json` is the only version declaration in this pr
 > `packageManager` field, and no CI version constraint. An older npm only produces an
 > `EBADENGINE` warning instead of failing the install.
 > Verified development environment: Node `v22.22.2` / npm `10.9.7`.
-> `.nvmrc` matches the table above; a plain `nvm use` is enough.
+> `.nvmrc` pins the recommended version to Node `20`; a plain `nvm use` is enough.
 
 ### Installation
 
@@ -90,7 +92,7 @@ npm install
 # or if peer dependency conflicts occur:
 npm run install:legacy
 
-# Start development server
+# Start development server (http://localhost:8080)
 npm run dev
 ```
 
@@ -104,8 +106,8 @@ anywhere in the repo, so edit `config/app.js` instead of creating a `.env` file.
 ```js
 // config/app.js
 const config = {
-  active: 'cloud',   // backend target: cloud | lan | lan1 | docker
-  targets: {         // apiBase, wsBase, assetBase, docBase, helpBase per environment
+  active: 'cloud',   // backend target: cloud | lan | lan1 | lan2 | docker
+  targets: {         // apiProxy, apiBase, wsBase, docBase, helpBase per environment
     cloud: { /* ... */ },
   },
   common: {          // map / analytics / MQTT / WeChat settings
@@ -116,8 +118,15 @@ const config = {
 ```
 
 `static/` is copied verbatim to `dist/static/` during the build. After deployment you can edit
-`dist/static/config.js` to override **map-related settings** (non-empty values only) without
-rebuilding. Backend endpoints and other values require editing `config/app.js` and rebuilding.
+`dist/static/config.js` to override only `VUE_APP_MAP_PROVIDER` and `VUE_APP_TIANDITU_KEY`
+(non-empty values only) without rebuilding. See [`src/config/index.js`](src/config/index.js).
+Backend endpoints, `VUE_APP_TILE_URL_TEMPLATE`, and other values require editing `config/app.js`
+and rebuilding.
+
+> `VUE_APP_MAP_PROVIDER` in `static/config.js` defaults to `'tianditu'` and takes precedence over
+> `config/app.js`. To switch to OSM, update or clear that value as well.
+> Tianditu is used only in the Chinese UI with a key configured. Without a key, or in the English
+> UI, the OSM base map is used.
 
 ## Injected Variables
 
@@ -126,7 +135,7 @@ rebuilding. Backend endpoints and other values require editing `config/app.js` a
 | Variable | Source in `config/app.js` |
 |----------|---------------------------|
 | `VUE_APP_API_BASE`, `VUE_APP_WS_BASE` | `targets[active].apiBase` / `wsBase` (dev API is fixed to the `/v1` proxy) |
-| `VUE_APP_ASSET_BASE`, `VUE_APP_DOC_BASE`, `VUE_APP_HELP_BASE` | matching `targets[active]` fields |
+| `VUE_APP_DOC_BASE`, `VUE_APP_HELP_BASE` | matching `targets[active]` fields |
 | `VUE_APP_MAP_PROVIDER`, `VUE_APP_TIANDITU_KEY`, `VUE_APP_TILE_URL_TEMPLATE` | matching `common` fields |
 | `VUE_APP_FENGMAP_IMG_BASE`, `VUE_APP_FENGMAP_MAP_URL`, `VUE_APP_FENGMAP_THEME_URL` | matching `common` fields |
 | `VUE_APP_ENABLE_BAIDU_ANALYTICS`, `VUE_APP_BAIDU_HM_ID`, `VUE_APP_MQTT_BROKER_URL` | matching `common` fields |
@@ -168,6 +177,7 @@ location_web/
 │   ├── router/          # Vue Router 4
 │   ├── store/           # Vuex 4
 │   ├── axios/           # HTTP helpers
+│   ├── config/          # Runtime config loader (applies static/config.js overrides)
 │   ├── i18n/            # i18n
 │   ├── shims/           # Third-party adapters (fengmap, etc.)
 │   └── assets/          # Static assets
@@ -181,7 +191,7 @@ location_web/
 ## Contributing
 
 1. Fork the repository
-2. Create a feature branch from `main`
+2. Create a feature branch from `Tianditu-vue3` (merged into `main` after verification)
 3. Commit your changes
 4. Push to the branch
 5. Create a Pull Request

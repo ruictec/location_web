@@ -8,7 +8,9 @@
 
 | 分支 | 说明 |
 |------|------|
-| `main` | **默认分支**：Vue 3.x + Vite + Element Plus + 天地图（本文档所在分支） |
+| `main` | **默认分支**：Vue 3.x + Vite + Element Plus + 天地图的稳定版本 |
+| `Tianditu-vue3` | Vue 3.x 开发分支，验证通过后合入 `main` |
+| `test` | 基于 `Tianditu-vue3` 的功能测试分支 |
 | `Tianditu` | Vue 2.x + Webpack 旧版存档 |
 
 > GitHub 仓库首页的 README 取自默认分支 `main`，即当前 Vue 3.x 版本。
@@ -48,7 +50,7 @@
 
 ## 📦 环境要求
 
-版本要求以 `package.json` 的 `engines` 为准，这是项目里唯一的版本声明：
+最低版本要求以 `package.json` 的 `engines` 为准：
 
 ```json
 "engines": {
@@ -63,7 +65,7 @@
 | npm | `>= 9.0.0` | `package-lock.json` 为 `lockfileVersion: 3`（npm 9+ 生成的格式），用更老的 npm 可能改写锁文件 |
 
 > `engines` 只是**声明，不会强制拦截**：项目没有 `.npmrc`（未开启 `engine-strict`）、没有 `packageManager` 字段，也没有 CI 版本约束，用不满足要求的版本安装只会收到 `EBADENGINE` 警告。
-> 当前开发环境实测为 Node `v22.22.2` / npm `10.9.7`。`.nvmrc` 与上表一致，直接 `nvm use` 即可。
+> 当前开发环境实测为 Node `v22.22.2` / npm `10.9.7`。`.nvmrc` 指定推荐版本为 Node `20`，直接 `nvm use` 即可。
 
 ## 🚀 快速开始
 
@@ -88,12 +90,14 @@ npm run install:legacy
 npm run dev
 ```
 
+默认访问地址为 `http://localhost:8080`。
+
 ### 4. 构建生产版本
 ```bash
 npm run build
 ```
 
-构建产物在 `dist/`。`static/` 会由 `vite.config.js` 中的静态资源插件原样复制到 `dist/static/`，因此部署时可用 `dist/static/config.js` 覆盖运行时配置（如天地图 Key、地图提供方），无需重新打包。
+构建产物在 `dist/`。`static/` 会由 `vite.config.js` 中的静态资源插件原样复制到 `dist/static/`，因此部署时可用 `dist/static/config.js` 覆盖地图提供方和天地图 Key，无需重新打包。
 
 ## 📁 项目结构
 
@@ -102,7 +106,9 @@ location_web/
 ├── config/app.js        # 运行时统一配置（后端环境 / 地图 / 统计 / 微信），开发与部署都改这里
 ├── src/                  # 源代码
 │   ├── assets/          # 静态资源
+│   ├── axios/           # 接口请求封装
 │   ├── components/      # 公共组件
+│   ├── config/          # 运行时配置读取（合并 static/config.js 的覆盖项）
 │   ├── i18n/            # 多语言（中 / 英）
 │   ├── router/          # 路由配置
 │   ├── store/           # Vuex 状态管理
@@ -129,9 +135,9 @@ location_web/
 ```js
 // config/app.js
 const config = {
-  active: 'cloud',   // 切换后端环境：cloud | lan | lan1 | docker
+  active: 'cloud',   // 切换后端环境：cloud | lan | lan1 | lan2 | docker
   targets: {         // 各环境的 API / WebSocket / 资源地址
-    cloud: { /* apiBase, wsBase, assetBase, docBase, helpBase ... */ },
+    cloud: { /* apiProxy, apiBase, wsBase, docBase, helpBase ... */ },
   },
   common: {          // 与后端环境无关的公共项
     mapProvider: 'tianditu',      // tianditu | osm
@@ -151,13 +157,21 @@ const config = {
 | 变量 | `config/app.js` 中的来源 |
 |------|--------------------------|
 | `VUE_APP_API_BASE`、`VUE_APP_WS_BASE` | `targets[active].apiBase` / `wsBase`（开发时 API 固定走 `/v1` 代理） |
-| `VUE_APP_ASSET_BASE`、`VUE_APP_DOC_BASE`、`VUE_APP_HELP_BASE` | `targets[active]` 对应项 |
+| `VUE_APP_DOC_BASE`、`VUE_APP_HELP_BASE` | `targets[active]` 对应项 |
 | `VUE_APP_MAP_PROVIDER`、`VUE_APP_TIANDITU_KEY`、`VUE_APP_TILE_URL_TEMPLATE` | `common` 对应项 |
 | `VUE_APP_FENGMAP_IMG_BASE`、`VUE_APP_FENGMAP_MAP_URL`、`VUE_APP_FENGMAP_THEME_URL` | `common` 对应项 |
 | `VUE_APP_ENABLE_BAIDU_ANALYTICS`、`VUE_APP_BAIDU_HM_ID`、`VUE_APP_MQTT_BROKER_URL` | `common` 对应项 |
 | `VUE_APP_WECHAT_APPID`、`VUE_APP_WECHAT_SECRET` | `common` 对应项 |
 
-部署后若不想重新打包，可修改 `static/config.js`（或构建后的 `dist/static/config.js`）覆盖**地图相关项**（非空才生效）；后端地址等其他项需改 `config/app.js` 后重新构建。
+部署后若不想重新打包，可修改 `static/config.js`（或构建后的 `dist/static/config.js`）覆盖以下两项（非空才生效），读取逻辑见 [`src/config/index.js`](src/config/index.js)：
+
+- `VUE_APP_MAP_PROVIDER`：地图提供方
+- `VUE_APP_TIANDITU_KEY`：天地图 Key
+
+后端地址、`VUE_APP_TILE_URL_TEMPLATE` 等其他项需改 `config/app.js` 后重新构建。
+
+> `static/config.js` 中的 `VUE_APP_MAP_PROVIDER` 默认为 `'tianditu'`，优先级高于 `config/app.js`。如需切换为 OSM，请同步修改或清空该值。
+> 天地图仅在中文界面且已配置 Key 时启用；未配置 Key 或使用英文界面时，使用 OSM 底图。
 
 > 天地图 Key、微信 Secret 等敏感值请勿提交到仓库。
 
@@ -189,7 +203,7 @@ const config = {
 
 请查看 [CONTRIBUTING.md](CONTRIBUTING.md) 了解如何参与项目贡献。
 
-日常开发请基于 `main` 分支创建 feature 分支。
+日常开发请基于 `Tianditu-vue3` 分支创建 feature 分支，验证通过后再合入 `main`。
 
 ## 📄 许可证
 

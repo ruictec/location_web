@@ -2549,11 +2549,12 @@
 
           <!-- 配置设备 -->
           <el-dialog
-            class="device-dialog"
+            class="device-dialog terminal-config-dialog"
             :title="$t('terminal.Configureinformation')"
             v-model="config"
             width="70%"
             top="5vh"
+            destroy-on-close
           >
             <el-form
               :model="configData"
@@ -3324,11 +3325,12 @@
 
           <!-- 批量配置设备 -->
           <el-dialog
-            class="device-dialog"
+            class="device-dialog terminal-config-dialog"
             :title="$t('terminal.Configureinformation')"
             v-model="configs"
             width="70%"
             top="5vh"
+            destroy-on-close
           >
             <el-form
               :model="configDatas"
@@ -4054,8 +4056,9 @@
             :title="$t('terminal.Configureinformation')"
             v-model="configWifi"
             width="520px"
-            class="config-wifi-dialog device-dialog"
+            class="config-wifi-dialog device-dialog terminal-config-dialog"
             align-center
+            destroy-on-close
           >
             <el-form
               :model="configData"
@@ -4092,6 +4095,41 @@
                 >
                   <el-option
                     v-for="item in hbList"
+                    :key="item.index"
+                    :label="item.value"
+                    :value="item.index"
+                  >
+                  </el-option>
+                </el-select>
+              </el-form-item>
+              <!-- 蓝牙扫描周期 / 自动上报模式 -->
+              <el-form-item :label="$t('terminal.Bluetoothcycle')">
+                <el-select
+                  v-model="configData.ble"
+                  clearable
+                  filterable
+                  style="width: 100%"
+                  :placeholder="$t('terminal.choose')"
+                >
+                  <el-option
+                    v-for="item in bleList"
+                    :key="item.index"
+                    :label="item.value"
+                    :value="item.index"
+                  >
+                  </el-option>
+                </el-select>
+              </el-form-item>
+              <el-form-item :label="$t('terminal.text16')">
+                <el-select
+                  v-model="configData.alreport"
+                  clearable
+                  filterable
+                  style="width: 100%"
+                  :placeholder="$t('terminal.choose')"
+                >
+                  <el-option
+                    v-for="item in alreportList"
                     :key="item.index"
                     :label="item.value"
                     :value="item.index"
@@ -4206,8 +4244,9 @@
             :title="$t('terminal.Configureinformation')"
             v-model="configsWifi"
             width="520px"
-            class="config-wifi-dialog device-dialog"
+            class="config-wifi-dialog device-dialog terminal-config-dialog"
             align-center
+            destroy-on-close
           >
             <el-form
               :model="configDatas"
@@ -4247,6 +4286,41 @@
                 >
                   <el-option
                     v-for="item in hbList"
+                    :key="item.index"
+                    :label="item.value"
+                    :value="item.index"
+                  >
+                  </el-option>
+                </el-select>
+              </el-form-item>
+              <!-- 蓝牙扫描周期 / 自动上报模式 -->
+              <el-form-item :label="$t('terminal.Bluetoothcycle')">
+                <el-select
+                  v-model="configDatas.ble"
+                  clearable
+                  filterable
+                  style="width: 100%"
+                  :placeholder="$t('terminal.choose')"
+                >
+                  <el-option
+                    v-for="item in bleList"
+                    :key="item.index"
+                    :label="item.value"
+                    :value="item.index"
+                  >
+                  </el-option>
+                </el-select>
+              </el-form-item>
+              <el-form-item :label="$t('terminal.text16')">
+                <el-select
+                  v-model="configDatas.alreport"
+                  clearable
+                  filterable
+                  style="width: 100%"
+                  :placeholder="$t('terminal.choose')"
+                >
+                  <el-option
+                    v-for="item in alreportList"
                     :key="item.index"
                     :label="item.value"
                     :value="item.index"
@@ -7399,6 +7473,14 @@ export default {
           index: 14,
           value: "6h",
         },
+        {
+          index: 15,
+          value: "12h",
+        },
+        {
+          index: 16,
+          value: "24h",
+        },
       ],
       // Wi-Fi/4G：GPS 周期选项与 Lora 下标一致，仅将 disabled 显示为 2s
       gpsListWifi: [
@@ -9801,12 +9883,19 @@ export default {
             deveui: row.deveui,
             gps: "",
             hb: "",
+            ble: "",
+            alreport: "",
             degree: "",
             sleepstart: "",
             sleepend: "",
           };
           if (!that.configData.deveui) {
             that.configData.deveui = row.deveui;
+          }
+          // 后端未返回这两个字段时补默认值，避免新增的下拉框 uncontrolled
+          if (that.configData.ble === undefined) that.configData.ble = "";
+          if (that.configData.alreport === undefined) {
+            that.configData.alreport = "";
           }
           // 睡眠时间按本地时区展示（Lora / Wi-Fi/4G 共用）
           if (
@@ -12429,19 +12518,19 @@ export default {
 </style>
 
 <style>
-/* Wi-Fi/4G 精简配置弹框：避免全局 margin:0 auto 把表单项顶到中间留白 */
-.config-wifi-dialog .el-dialog__body {
+/* 仅针对 4 个配置弹框：避免全局 margin:0 auto 把表单项/下拉框顶到中间留白 */
+.terminal-config-dialog .el-dialog__body {
   padding: 12px 24px 4px;
 }
-.config-wifi-dialog .el-form-item,
-.config-wifi-dialog .el-form-item__content,
-.config-wifi-dialog .el-input,
-.config-wifi-dialog .el-select {
+.terminal-config-dialog .el-form-item,
+.terminal-config-dialog .el-form-item__content,
+.terminal-config-dialog .el-input,
+.terminal-config-dialog .el-select {
   margin-left: 0 !important;
   margin-right: 0 !important;
 }
-.config-wifi-dialog .el-select,
-.config-wifi-dialog .el-select__wrapper {
+.terminal-config-dialog .el-select,
+.terminal-config-dialog .el-select__wrapper {
   width: 100% !important;
 }
 
